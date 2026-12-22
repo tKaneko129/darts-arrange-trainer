@@ -145,17 +145,8 @@ export function createBoard(container, rules, onPick) {
   container.replaceChildren(root);
 
   return {
-    show(route, hintSeg) {
+    show(route) {
       overlay.replaceChildren();
-      if (hintSeg) {
-        for (const { node, seg } of sectors) {
-          if (seg !== hintSeg) continue;
-          const ring = node.cloneNode(false);
-          for (const name of ['role', 'tabindex', 'aria-label', 'aria-hidden']) ring.removeAttribute(name);
-          ring.setAttribute('class', 'hint-ring');
-          overlay.append(ring);
-        }
-      }
       // 同じ的を複数回狙うときは 1 つの目印にまとめる
       const numbers = new Map();
       route.forEach((seg, i) => numbers.set(seg, [...(numbers.get(seg) ?? []), i + 1]));

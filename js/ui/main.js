@@ -18,7 +18,6 @@ const historyView = { shown: PAGE, scrollY: 0 };
 let loading = false; // 評価器の準備中は画面の操作を受け付けない
 let turn = null;    // 出題中の 1 問
 let board = null;
-let keypad = null;
 let ticket = 0;     // 中断された非同期処理を捨てるための番号
 
 // 計算の前に一度描画させる
@@ -57,7 +56,7 @@ async function withEvaluator(rules, flight, then) {
 
 /**
  * 100% の理由で比べる 2 ルートを評価する。比較相手は入力したルート。
- * パスや、それが 1 番のルートと同じときは 2 番手。
+ * 失敗やパス(過去の履歴)、それが 1 番のルートと同じときは 2 番手。
  * storedPercent は入力ルートの保存時の %
  */
 function compareBest(evaluator, { score, darts, rules, best, route, storedPercent }) {
@@ -111,7 +110,7 @@ function initSetup() {
   $('flight-options').replaceChildren(...Object.entries(FLIGHTS).map(([id, s]) => option('flight', id, s.label)));
 
   const form = $('setup-form');
-  for (const name of ['out', 'bull', 'rest', 'range', 'flight']) {
+  for (const name of ['out', 'bull', 'input', 'rest', 'range', 'flight']) {
     for (const input of form.querySelectorAll(`input[name="${name}"]`)) {
       input.checked = input.value === String(settings[name]);
       input.addEventListener('change', () => {
@@ -174,9 +173,9 @@ function ask() {
   const flight = session.mode === 'review' ? question.flight : session.flight;
   withEvaluator(rules, flight, (evaluator) => {
     const { score, darts } = question;
-    turn = { score, darts, rules, flight, evaluator, route: [], afters: [], finished: false, hint: null, busy: false, saved: false, hideRest: settings.rest === 'off' };
+    turn = { score, darts, rules, flight, evaluator, route: [], afters: [], finished: false, busy: false, saved: false, hideRest: settings.rest === 'off' };
     board = createBoard($('board'), rules, addDart);
-    keypad = createKeypad($('keypad'), rules, addDart);
+    createKeypad($('keypad'), rules, addDart);
     const where = session.mode === 'review'
       ? `復習 ${session.index + 1} / ${session.questions.length}`
       : `${session.answered + 1}問目`;
@@ -196,7 +195,7 @@ function showMode() {
 const remaining = () => (turn.afters.length ? turn.afters[turn.afters.length - 1] : turn.score);
 
 function update(message) {
-  const { route, afters, darts, finished, hint, busy, hideRest } = turn;
+  const { route, afters, darts, finished, busy, hideRest } = turn;
   $('slots').replaceChildren(...Array.from({ length: darts }, (_, i) => {
     const seg = route[i];
     const filled = seg !== undefined;
@@ -211,11 +210,8 @@ function update(message) {
   $('score').textContent = String(live ? remaining() : turn.score);
   $('score-label').textContent = hideRest && route.length ? '問題' : '残り';
   $('score-from').textContent = live ? `${turn.score}から` : '';
-  board.show(route, hint);
-  keypad.showHint(hint);
+  board.show(route);
   $('undo').disabled = busy || !route.length;
-  $('hint').disabled = busy || Boolean(hint);
-  $('pass').disabled = busy;
   $('submit').disabled = busy || (!hideRest && !finished);
   $('submit').textContent = busy ? '計算中…' : '評価する';
   if (message !== undefined) $('q-message').textContent = message;
@@ -268,16 +264,9 @@ function undo() {
   if ($('undo').disabled) $('question-title').focus({ preventScroll: true });
 }
 
-function showHint() {
-  const [best] = turn.evaluator.bestRoutes(turn.score, { darts: turn.darts, limit: 1 });
-  if (!best) return;
-  turn.hint = best.route[0];
-  update(`ヒント: おすすめの1投目は ${shortName(turn.hint, turn.rules)} です。`);
-}
-
-async function finishTurn(pass) {
-  if (turn.busy || (!pass && !turn.hideRest && !turn.finished)) return;
-  if (!pass && !turn.route.length) {
+async function finishTurn() {
+  if (turn.busy || (!turn.hideRest && !turn.finished)) return;
+  if (!turn.route.length) {
     update('ダーツを入力してから「評価する」を押してください。');
     return;
   }
@@ -289,17 +278,15 @@ async function finishTurn(pass) {
   if (mine !== ticket) return;
   try {
     const { evaluator, rules, flight, score, darts, route, hideRest } = current;
-    const failed = !pass && !validateRoute(score, route, rules, darts).ok;
+    const failed = !validateRoute(score, route, rules, darts).ok;
     if (failed && !hideRest) throw new Error('invalid route');
     const best = evaluator.bestRoutes(score, { darts, limit: 3 });
     const record = {
       t: Date.now(), score, darts, out: rules.out, bull: rules.bull, flight,
-      route: [], percent: null, pass, hint: Boolean(current.hint),
+      route: route.slice(), percent: 0, pass: false, hint: false,
     };
     let evaluation = null;
-    if (failed) {
-      Object.assign(record, { route: route.slice(), percent: 0 });
-    } else if (!pass) {
+    if (!failed) {
       evaluation = evaluator.evaluate(score, route, { darts });
       if (!evaluation.ok) throw new Error(`evaluate failed: ${evaluation.reason}`);
       Object.assign(record, { route: evaluation.route, percent: evaluation.percent });
@@ -312,7 +299,7 @@ async function finishTurn(pass) {
     renderEvaluation($('screen-evaluation'), {
       record: { ...record, evaluation }, best, rules, flight, saveFailed: !current.saved,
       comparison: compareBest(evaluator, {
-        // 失敗はパスと同じく 2 番手と比べる
+        // 失敗は 2 番手と比べる
         score, darts, rules, best, route: failed ? [] : record.route, storedPercent: failed ? null : record.percent,
       }),
       actions: [
@@ -418,16 +405,6 @@ function openDetail(record) {
 initSetup();
 refreshHome();
 $('open-history').addEventListener('click', () => showHistory());
-for (const input of document.querySelectorAll('input[name="input"]')) {
-  input.checked = input.value === settings.input;
-  input.addEventListener('change', () => {
-    settings.input = input.value;
-    saveSettings(settings);
-    if (turn) showMode();
-  });
-}
 $('quit').addEventListener('click', goHome);
 $('undo').addEventListener('click', undo);
-$('hint').addEventListener('click', showHint);
-$('pass').addEventListener('click', () => finishTurn(true));
-$('submit').addEventListener('click', () => finishTurn(false));
+$('submit').addEventListener('click', finishTurn);
