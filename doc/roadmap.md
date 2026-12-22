@@ -13,14 +13,14 @@
 - 出題: `createQuiz` が問題ごとに `darts` を選ぶ。その本数で上がれる点数だけを出す
   (`canFinish(score, darts)` で絞る)。点数と本数の組を重複判定の単位にする
 - UI: 設定に「残り本数: 3 本固定 / ランダム」を追加。出題画面に残り本数を目立つように表示し、
-  入力枠の数と理由の表示も本数に合わせる。結果一覧と復習でも本数を保持する
+  入力枠の数と理由の表示も本数に合わせる。履歴の `darts` に本数が残るので、復習でもその本数を使う
 - 評価: API はすでに `darts` を受け取る。比較対象は同じ点数・本数のルート
 - ターン途中ではバースト時の戻り先(ターン開始時の点数)が現在の残りと異なる。
   現在の評価は `s0` を現在の残りとするため、開始時の点数を渡す引数の追加を検討する
 
 ### 影響ファイル
 
-`js/engine/quiz.js` `js/engine/evaluate.js` `js/engine/comments.js` `js/ui/`(設定・出題・結果) `tests/`
+`js/engine/quiz.js` `js/engine/evaluate.js` `js/engine/comments.js` `js/ui/`(ホーム・出題・履歴) `tests/`
 `doc/spec.md` `doc/evaluation.md` `doc/architecture.md`
 
 ### 未決事項

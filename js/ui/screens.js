@@ -1,7 +1,7 @@
-// 評価画面と結果画面の組み立て。
+// 評価画面と履歴画面の組み立て。
 import { SKILLS, buildComments, grade } from '../engine/index.js';
 import { createSpreadBoard } from './board-view.js';
-import { el, pct, routeText, shortName } from './state.js';
+import { OUT_LABELS, el, pct, routeText, shortName } from './state.js';
 
 function missText(miss, rules) {
   const name = shortName(miss.seg, rules);
@@ -28,10 +28,16 @@ function spreadSection(title, route, rules, skill) {
   ];
 }
 
-export function renderEvaluation(section, { record, best, rules, skill, isLast, onNext, onQuit }) {
+/**
+ * 評価の詳細。出題直後と履歴の両方で使う。
+ * @param {object} options.record 表示する回答。evaluation は pass でないときだけ使う
+ * @param {{label:string, onClick:()=>void}[]} options.actions 先頭が主ボタン
+ */
+export function renderEvaluation(section, { record, best, rules, skill, actions, context, saveFailed }) {
   const { evaluation, pass, hint, score } = record;
-  const kicker = `残り ${score}${hint ? '・ヒントあり' : ''}`;
+  const kicker = [context, `残り ${score}`, hint && 'ヒントあり'].filter(Boolean).join('・');
   const parts = [el('p', { class: 'kicker' }, kicker)];
+  if (saveFailed) parts.push(el('p', { class: 'save-failed', role: 'alert' }, '履歴を保存できませんでした'));
 
   if (pass) {
     parts.push(
@@ -71,42 +77,117 @@ export function renderEvaluation(section, { record, best, rules, skill, isLast, 
     );
   }
 
-  parts.push(el('div', { class: 'screen-actions' },
-    el('button', { type: 'button', class: 'btn btn-primary', onclick: onNext }, isLast ? '結果を見る' : '次の問題'),
-    el('button', { type: 'button', class: 'btn btn-quiet', onclick: onQuit }, 'やめて設定に戻る')));
+  parts.push(el('div', { class: 'screen-actions' }, ...actions.map(({ label, onClick }, i) =>
+    el('button', { type: 'button', class: i ? 'btn' : 'btn btn-primary', onclick: onClick }, label))));
   section.replaceChildren(...parts);
 }
 
-export const needsReview = (record) => record.pass || record.hint || record.percent < 80;
+/* ---- 履歴 ---- */
 
-export function renderResult(section, { records, rules, skill, onReview, onBack }) {
-  const scored = records.filter((r) => !r.pass);
-  const average = scored.length ? Math.round(scored.reduce((sum, r) => sum + r.percent, 0) / scored.length) : null;
-  const review = records.filter(needsReview);
-  const passed = records.length - scored.length;
+const pad = (n) => String(n).padStart(2, '0');
+const dayLabel = (d) => `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日(${'日月火水木金土'[d.getDay()]})`;
+export const timeLabel = (t) => {
+  const d = new Date(t);
+  return `${d.getMonth() + 1}/${d.getDate()} ${d.getHours()}:${pad(d.getMinutes())}`;
+};
+
+const outShort = (out) => OUT_LABELS[out].replace('アウト', '');
+
+function recordRow(record, onOpen) {
+  const rules = { out: record.out, bull: record.bull };
+  const level = SKILLS[record.skill].label;
+  const bull = record.bull === 'fat' ? '50/50' : '25・50';
+  const flag = record.pass ? 'パス' : record.hint ? 'ヒント' : null;
+  const d = new Date(record.t);
+  const name = [
+    `残り${record.score}`,
+    record.pass ? 'パス' : `ルート ${routeText(record.route, rules)}`,
+    record.pass ? null : `評価 ${record.percent}%`,
+    record.hint ? 'ヒントあり' : null,
+    `${OUT_LABELS[record.out]}、ブル${bull}、${level}`,
+    `${d.getHours()}時${d.getMinutes()}分`,
+  ].filter(Boolean).join('、');
+  return el('li', {},
+    el('button', { type: 'button', class: 'record', 'aria-label': `${name}。詳細を表示`, onclick: () => onOpen(record) },
+      el('span', { class: 'record-score' }, String(record.score)),
+      el('span', { class: 'record-route' }, record.pass ? '−' : routeText(record.route, rules)),
+      el('span', { class: 'record-percent' }, record.pass ? '−' : `${record.percent}%`),
+      el('span', { class: 'record-meta' }, `${outShort(record.out)}・${bull}・${level}`,
+        flag ? el('span', { class: 'record-flags' }, record.pass && record.hint ? 'パス・ヒント' : flag) : null)));
+}
+
+function clearControl(total, onClear) {
+  const box = el('div', { class: 'danger-zone' });
+  const ask = el('button', { type: 'button', class: 'btn btn-quiet' }, '履歴をすべて消す');
+  ask.addEventListener('click', () => {
+    const cancel = el('button', { type: 'button', class: 'btn' }, 'やめる');
+    cancel.addEventListener('click', () => { box.replaceChildren(ask); ask.focus(); });
+    const message = el('p', { class: 'message', role: 'status' });
+    box.replaceChildren(
+      el('p', { class: 'note' }, `${total}件の履歴をすべて消します。元に戻せません。`),
+      el('div', { class: 'confirm-actions' }, cancel,
+        el('button', {
+          type: 'button', class: 'btn btn-danger',
+          onclick: () => { if (!onClear()) message.textContent = '消せませんでした。'; },
+        }, '消す')),
+      message);
+    cancel.focus();
+  });
+  box.append(ask);
+  return box;
+}
+
+/**
+ * @param {object[]} options.records 古い順
+ * @param {number} options.shown 一覧に出す件数
+ */
+export function renderHistory(section, { records, summary, reviewCount, shown, onOpen, onMore, onReview, onHome, onClear }) {
+  const head = el('div', { class: 'history-head' },
+    el('h1', { id: 'history-title', tabindex: '-1' }, '履歴'),
+    el('button', { type: 'button', class: 'btn btn-quiet', onclick: onHome }, 'ホームに戻る'));
+  const storageNote = el('p', { class: 'note' }, '履歴はこのブラウザにだけ保存されます。端末間の同期はなく、サイトデータを消すと履歴も消えます。');
+
+  if (!records.length) {
+    section.replaceChildren(head,
+      el('p', {}, 'まだ履歴がありません。'),
+      storageNote,
+      el('div', { class: 'screen-actions' },
+        el('button', { type: 'button', class: 'btn btn-primary', onclick: onHome }, '練習を始めに行く')));
+    return;
+  }
+
+  const stat = (label, value) => el('div', {}, el('dt', {}, label), el('dd', {}, value));
+  const percent = (value) => (value === null ? '−' : `${value}%`);
+
+  const list = [];
+  let day = null;
+  let group = null;
+  for (const record of records.slice(-shown).reverse()) {
+    const label = dayLabel(new Date(record.t));
+    if (label !== day) {
+      day = label;
+      group = el('ol', { class: 'plain' });
+      list.push(el('h2', {}, label), group);
+    }
+    group.append(recordRow(record, onOpen));
+  }
 
   section.replaceChildren(
-    el('p', { class: 'kicker' }, `${records.length}問・想定レベル ${SKILLS[skill].label}`),
-    el('h1', { id: 'result-title', tabindex: '-1', class: 'verdict' },
-      el('span', { class: 'rank verdict-label' }, '平均評価'),
-      average === null
-        ? el('span', { class: 'rank' }, 'なし(すべてパス)')
-        : el('span', { class: 'percent' }, String(average), el('small', {}, '%')),
-      average === null ? null : el('span', { class: 'rank' }, `${grade(average).rank} ${grade(average).label}`)),
-    passed ? el('p', { class: 'note' }, `パス ${passed}問は平均から除いています。`) : '',
-    el('h2', {}, '問題ごと'),
-    el('ol', { class: 'plain' }, ...records.map((r) => {
-      const flags = [r.hint && 'ヒントあり', r.pass && 'おすすめルートを表示'].filter(Boolean).join('・');
-      return el('li', { class: 'record' },
-        el('span', { class: 'record-score' }, String(r.score)),
-        el('span', {}, routeText(r.route, rules)),
-        el('span', { class: 'record-percent' }, r.pass ? 'パス' : `${r.percent}%`),
-        flags ? el('span', { class: 'record-flags' }, flags) : null);
-    })),
+    head,
+    el('dl', { class: 'stats' },
+      stat('回答数', String(summary.total)),
+      stat('全体の平均', percent(summary.average)),
+      stat('直近20問の平均', percent(summary.recentAverage))),
+    el('p', { class: 'note' }, '平均はパスを除きます。'),
     el('div', { class: 'screen-actions' },
-      review.length
-        ? el('button', { type: 'button', class: 'btn btn-primary', onclick: () => onReview(review) }, `復習する (${review.length}問)`)
-        : el('p', { class: 'note' }, '復習が必要な問題はありません。'),
-      el('button', { type: 'button', class: 'btn', onclick: onBack }, '設定に戻る')),
+      reviewCount
+        ? el('button', { type: 'button', class: 'btn btn-primary', onclick: onReview }, `復習する (${reviewCount}問)`)
+        : el('p', { class: 'note' }, '復習が必要な問題はありません。')),
+    ...list,
+    records.length > shown
+      ? el('button', { type: 'button', class: 'btn btn-block more', onclick: onMore }, `もっと見る (残り${records.length - shown}件)`)
+      : '',
+    el('div', { class: 'screen-actions' }, storageNote),
+    clearControl(records.length, onClear),
   );
 }
