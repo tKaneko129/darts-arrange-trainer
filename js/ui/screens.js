@@ -39,6 +39,15 @@ function missText(miss, rules, score) {
 
 export const metric = (label, text) => el('div', {}, el('dt', {}, label), el('dd', {}, text));
 
+/** 評価の見出し。段階を大きく、% を小さく出す。sub は 2 行目の補足 */
+export const verdict = (rank, label, percent, sub) =>
+  el('h1', { id: 'eval-title', tabindex: '-1', class: 'verdict' },
+    el('span', { class: 'rank' }, rank),
+    el('span', { class: 'verdict-side' },
+      el('span', { class: 'verdict-label' }, label),
+      el('span', { class: 'percent' }, `${percent}%`),
+      sub ? el('span', { class: 'verdict-sub' }, sub) : null));
+
 // 上端に残す操作。先頭が主ボタン
 export const actionBar = (actions) => el('div', { class: 'eval-actions' }, ...actions.map(({ label, onClick }, i) =>
   el('button', { type: 'button', class: i ? 'btn' : 'btn btn-primary', onclick: onClick }, label)));
@@ -97,9 +106,7 @@ function failureSections({ score, darts, route }, rules) {
     return ` (${before} → ${status === 'bust' ? 'バースト' : after})`;
   };
   return [
-    el('h1', { id: 'eval-title', tabindex: '-1', class: 'verdict' },
-      el('span', { class: 'percent' }, '0', el('small', {}, '%')),
-      el('span', { class: 'rank' }, '失敗')),
+    verdict(grade(0).rank, '失敗', 0),
     el('p', { class: 'route-line' }, routeText(route, rules)),
     el('p', { class: 'fail-reason' }, reason),
     el('h2', {}, '1投ごと'),
@@ -138,9 +145,7 @@ export function renderEvaluation(section, { record, best, comparison, rules, fli
     const { percent, finishProb, straightProb, followRate, leaveScore, steps, route } = evaluation;
     const rank = evaluation.grade;
     parts.push(
-      el('h1', { id: 'eval-title', tabindex: '-1', class: 'verdict' },
-        el('span', { class: 'percent' }, String(percent), el('small', {}, '%')),
-        el('span', { class: 'rank' }, `${rank.rank} ${rank.label}`)),
+      verdict(rank.rank, rank.label, percent),
       el('p', { class: 'route-line' }, routeText(route, rules)),
       el('p', { class: 'note' }, `${FLIGHTS[flight].label}フライト基準。最善ルートを100%としたモデル推定です。`),
       el('h2', {}, 'このルートの中身'),
