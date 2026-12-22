@@ -222,7 +222,13 @@ export function createEvaluator(rules, hitTable) {
     return { u: total + reach, straight: reach, last }; // 全投命中なら上がり
   }
 
-  const scoreJ = (u, straight, leave) => u * straight ** ROUTE_WEIGHT * leave ** LEAVE_SCORE_WEIGHT;
+  // J = value * straight * leave。評価の内訳 (factors) も同じ式から作る
+  const factorsOf = (u, straight, leave) => (
+    { value: u, straight: straight ** ROUTE_WEIGHT, leave: leave ** LEAVE_SCORE_WEIGHT });
+  const scoreJ = (u, straight, leave) => {
+    const f = factorsOf(u, straight, leave);
+    return f.value * f.straight * f.leave;
+  };
 
   // J は投ごとの値から単調に合成できないので、全ルートを列挙して上位を残す
   function topRoutes(score, darts, limit) {
@@ -364,6 +370,7 @@ export function createEvaluator(rules, hitTable) {
       leaveScore: clamp(leaveScore),
       steps,
       best: summarize(score, darts, top, top.j),
+      factors: factorsOf(u, straight, leaveScore),
     };
     // 解説で DB を「BULL」と表記するかどうか (UI の表記と合わせる)
     evaluation.bullAsOne = fatBull && rules.out !== 'double';

@@ -56,6 +56,11 @@ leaveLabel(score)      // '良い'|'普通'|'悪い'
 
 // comments.js
 buildComments(evaluation)           // 日本語の短い解説 string[](1〜4 件)
+buildBestReasons(best, rival, { rivalIsUser, storedPercent })
+  // 1 番のルートが 100% の理由 string[](1〜4 件)。best と rival は Evaluation。rival は null 可。
+  // storedPercent を渡すと、保存時の % と違うときに「今の計算では」と断る
+explainBest(best, rival) // 上の元になる要素ごとの寄与 { wins, loss }
+pct(p) leavePoints(v)    // 確率と残り数字の表示形式。UI と解説で共通
 
 // quiz.js
 RANGES                 // [{ id, label, min, max }]
@@ -75,6 +80,7 @@ createQuiz({ evaluator, range, count, darts = 3, rng = Math.random, avoid })
             misses: [{ seg, prob, status, remaining, canFinish,
                         leaveScore }] }],   // その外れでターンが終わるときだけ数値、他は null
   best: { route, percent, finishProb },
+  factors: { value, straight, leave },  // J の 3 要素。積が J(重みを掛けた後の値)
   bullAsOne                // true なら SB/DB を「BULL」と表記する
 }
 ```

@@ -149,6 +149,8 @@ legend { padding: 0; font-size: .875rem; color: var(--muted); margin-bottom: 2px
 .comments li { padding: 4px 0 4px 14px; border-left: 3px solid var(--line); margin-bottom: 6px; }
 .best li { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px dashed var(--line); font-weight: 700; }
 .best li span:last-child { white-space: nowrap; }
+.reason-title { font-size: .9375rem; margin: 16px 0 8px; overflow-wrap: anywhere; }
+.reason-title + .comments { margin-bottom: 4px; overflow-wrap: anywhere; }
 .mini-board { display: block; width: 100%; max-width: 320px; margin: 0 auto 6px; }
 .mini-board .sector { cursor: default; stroke-width: .6; }
 .mini-board .sector:hover { filter: none; }

@@ -54,6 +54,25 @@ async function withEvaluator(rules, flight, then) {
   }
 }
 
+/**
+ * 100% の理由で比べる 2 ルートを評価する。比較相手は入力したルート。
+ * パスや、それが 1 番のルートと同じときは 2 番手。
+ * storedPercent は入力ルートの保存時の %
+ */
+function compareBest(evaluator, { score, darts, rules, best, route, storedPercent }) {
+  if (!best.length) return null;
+  // fat の SB と DB は同じ狙いとみなす
+  const key = (r) => r.map((seg) => (rules.bull === 'fat' && seg === 'SB' ? 'DB' : seg)).join();
+  const rivalIsUser = route.length > 0 && key(route) !== key(best[0].route);
+  const rival = rivalIsUser ? route : best[1]?.route;
+  return {
+    best: evaluator.evaluate(score, best[0].route, { darts }),
+    rival: rival ? evaluator.evaluate(score, rival, { darts }) : null,
+    rivalIsUser,
+    storedPercent,
+  };
+}
+
 function showScreen(name, focus = true) {
   for (const id of ['home', 'question', 'evaluation', 'history']) $(`screen-${id}`).hidden = id !== name;
   window.scrollTo(0, 0);
@@ -275,6 +294,9 @@ async function finishTurn(pass) {
     const back = session.back;
     renderEvaluation($('screen-evaluation'), {
       record: { ...record, evaluation }, best, rules, flight, saveFailed: !current.saved,
+      comparison: compareBest(evaluator, {
+        score, darts, rules, best, route: record.route, storedPercent: record.percent,
+      }),
       actions: [
         last ? { label: '履歴に戻る', onClick: back } : { label: '次の問題', onClick: next },
         { label: 'ホームに戻る', onClick: goHome },
@@ -354,9 +376,13 @@ function openDetail(record) {
       // 見出しと解説は保存時の値に合わせる
       Object.assign(evaluation, { percent, grade: grade(percent) });
     }
+    const best = evaluator.bestRoutes(score, { darts, limit: 3 });
     renderEvaluation($('screen-evaluation'), {
       record: { ...record, evaluation },
-      best: evaluator.bestRoutes(score, { darts, limit: 3 }),
+      best,
+      comparison: compareBest(evaluator, {
+        score, darts, rules, best, route: pass ? [] : route, storedPercent: pass ? null : percent,
+      }),
       rules, flight,
       context: `${timeLabel(record.t)}・${OUT_LABELS[rules.out]}`,
       actions: [

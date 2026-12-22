@@ -1,10 +1,9 @@
 // 評価画面と履歴画面の組み立て。
-import { FLIGHTS, buildComments, grade, leaveLabel } from '../engine/index.js';
+import { FLIGHTS, buildBestReasons, buildComments, grade, leaveLabel, leavePoints, pct } from '../engine/index.js';
 import { createSpreadBoard } from './board-view.js';
-import { OUT_LABELS, el, pct, routeText, shortName } from './state.js';
+import { OUT_LABELS, el, routeText, shortName } from './state.js';
 
-// 残り数字の良さは確率ではないので % ではなく点で示す
-const leaveText = (value) => `${leaveLabel(value)} ${Math.floor(value * 100 + 1e-9)}点`;
+const leaveText = (value) => `${leaveLabel(value)} ${leavePoints(value)}`;
 
 function missText(miss, rules, score) {
   const name = shortName(miss.seg, rules);
@@ -26,6 +25,19 @@ function bestList(best, rules) {
     el('li', {}, el('span', {}, routeText(item.route, rules)), el('span', {}, `${item.percent}%`))));
 }
 
+/** おすすめの 1 番が 100% になる理由 */
+function reasonSection(comparison, rules) {
+  if (!comparison) return [];
+  const { best, rival, rivalIsUser, storedPercent } = comparison;
+  const title = best.route.map((seg) => shortName(seg, rules)).join('→');
+  return [
+    el('h3', { class: 'reason-title' }, `${title} が${best.percent}%の理由`),
+    el('ul', { class: 'plain comments' },
+      ...buildBestReasons(best, rival, { rivalIsUser, storedPercent }).map((text) => el('li', {}, text))),
+    el('p', { class: 'caption' }, '100%は全ルートの中で一番という意味で、上がれる確率ではありません。'),
+  ];
+}
+
 function spreadSection(title, route, rules, flight) {
   const { sigma } = FLIGHTS[flight];
   return [
@@ -39,8 +51,9 @@ function spreadSection(title, route, rules, flight) {
  * 評価の詳細。出題直後と履歴の両方で使う。
  * @param {object} options.record 表示する回答。evaluation は pass でないときだけ使う
  * @param {{label:string, onClick:()=>void}[]} options.actions 先頭が主ボタン
+ * @param {object|null} options.comparison 1 番のルートと比較相手の評価
  */
-export function renderEvaluation(section, { record, best, rules, flight, actions, context, saveFailed }) {
+export function renderEvaluation(section, { record, best, comparison, rules, flight, actions, context, saveFailed }) {
   const { evaluation, pass, hint, score } = record;
   const kicker = [context, `残り ${score}`, hint && 'ヒントあり'].filter(Boolean).join('・');
   const parts = [el('p', { class: 'kicker' }, kicker)];
@@ -52,6 +65,7 @@ export function renderEvaluation(section, { record, best, rules, flight, actions
       el('p', { class: 'note' }, 'この問題は平均に含めません。'),
       el('h2', {}, 'おすすめルート'),
       bestList(best, rules),
+      ...reasonSection(comparison, rules),
       el('p', { class: 'note' }, `${FLIGHTS[flight].label}フライト基準のモデル推定です。`),
       ...(best.length ? spreadSection('1番のおすすめの狙い', best[0].route, rules, flight) : []),
     );
@@ -81,6 +95,7 @@ export function renderEvaluation(section, { record, best, rules, flight, actions
           el('ul', {}, ...step.misses.slice(0, 3).map((miss) => el('li', {}, missText(miss, rules, score))))))),
       el('h2', {}, 'おすすめルート'),
       bestList(best, rules),
+      ...reasonSection(comparison, rules),
       ...spreadSection('あなたの狙い', route, rules, flight),
     );
   }

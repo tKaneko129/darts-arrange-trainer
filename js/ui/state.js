@@ -57,13 +57,6 @@ export function longName(seg, rules) {
 
 export const routeText = (route, rules) => route.map((seg) => shortName(seg, rules)).join(' → ');
 
-/** 確率の表示。10% 未満は差が見えるよう小数 1 桁にする */
-export function pct(probability) {
-  const value = probability * 100;
-  if (value > 0 && value < 0.1) return '0.1%未満';
-  return value > 0 && value < 9.95 ? `${value.toFixed(1)}%` : `${Math.round(value)}%`;
-}
-
 /** 要素を作る。文字列は textContent になる */
 export function el(tag, props = {}, ...children) {
   const node = document.createElement(tag);
