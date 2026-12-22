@@ -26,6 +26,28 @@ export function grade(percent) {
 }
 
 /**
+ * 練習のルートの 5 軸。1 番のルートを 1 とした比で、1 で頭打ち。並びは画面の五角形の順。
+ * @param {object} evaluation 見るルートの Evaluation
+ * @param {object} best 1 番のルートの Evaluation
+ * @returns {{id:string, label:string, score:number|null}[]} 比べられない軸は null
+ */
+export function routeAxes(evaluation, best) {
+  const last = ({ steps }) => steps[steps.length - 1].hitProb;
+  const axis = (id, label, mine, top, power = 1) => ({
+    id,
+    label,
+    score: mine === null || top === null ? null : top > 0 ? Math.min(1, mine / top) ** power : 1,
+  });
+  return [
+    axis('plan', '計画', evaluation.finishProb, best.finishProb),
+    axis('aim', '狙い', evaluation.straightProb, best.straightProb, 0.5),
+    axis('finish', '仕上げ', last(evaluation), last(best), 0.5),
+    axis('cover', '外れへの備え', evaluation.followRate, best.followRate),
+    axis('leave', '残し方', evaluation.leaveScore, best.leaveScore),
+  ];
+}
+
+/**
  * 残り数字の良さ (0〜1) の表示上の区分。
  * @param {number} score
  * @returns {'良い'|'普通'|'悪い'}

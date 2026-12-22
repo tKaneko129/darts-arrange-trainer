@@ -1,5 +1,5 @@
 import { test, assert, equal, close, seeded } from './harness.js';
-import { FLIGHTS, buildHitTable, createEvaluator, validateRoute, buildComments, buildBestReasons, explainBest, pct, leavePoints, grade, leaveLabel, listTargets, scoreOf, canFinishWith, applyDart, aimPoint, segmentAt } from '../js/engine/index.js';
+import { FLIGHTS, buildHitTable, createEvaluator, validateRoute, buildComments, buildBestReasons, explainBest, pct, leavePoints, grade, leaveLabel, listTargets, scoreOf, canFinishWith, applyDart, aimPoint, segmentAt, routeAxes } from '../js/engine/index.js';
 
 const cache = new Map();
 function evaluatorFor(out, bull, level = 'BB') {
@@ -294,6 +294,20 @@ test('a good number left on a miss raises the percent', () => {
   const good = ev.evaluate(61, ['S11', 'DB']).percent;
   const poor = ev.evaluate(61, ['DB', 'S11']).percent;
   assert(good >= 95 && good - poor >= 8, `${good} vs ${poor}`);
+});
+
+test('route axes compare with the best route', () => {
+  const { ev } = evaluatorFor('double', 'separate');
+  const axes = (score, route) => Object.fromEntries(
+    routeAxes(ev.evaluate(score, route), ev.evaluate(score, ev.bestRoutes(score)[0].route)).map((x) => [x.id, x.score]));
+  equal(axes(61, ev.bestRoutes(61)[0].route), { plan: 1, aim: 1, finish: 1, cover: 1, leave: 1 });
+  // 難しいトリプルから入ると、狙いだけが大きく下がる
+  const triple = axes(61, ['T15', 'D8']);
+  assert(triple.aim < 0.7 && triple.plan > 0.9 && triple.finish > 0.9, JSON.stringify(triple));
+  // どの点数・ルートでも 0〜1 か、比べられない null
+  for (const [score, route] of [[40, ['D20']], [2, ['D1']], [50, ['DB']], [61, ['D4', 'T1', 'DB']], [170, ['T20', 'T20', 'DB']]]) {
+    for (const [id, value] of Object.entries(axes(score, route))) assert(value === null || (value >= 0 && value <= 1), `${score} ${id} ${value}`);
+  }
 });
 
 test('leave labels', () => {
