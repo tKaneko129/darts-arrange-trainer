@@ -1,5 +1,5 @@
 import { test, assert, equal, close, seeded } from './harness.js';
-import { BOARD_ORDER, FLIGHTS, aimPoint, segmentAt, buildHitTable, createEvaluator } from '../js/engine/index.js';
+import { BOARD_ORDER, FLIGHTS, aimPoint, aimRates, segmentAt, buildHitTable, createEvaluator } from '../js/engine/index.js';
 
 const rules = { out: 'double', bull: 'separate' };
 
@@ -32,6 +32,21 @@ test('aiming at DB hits the bull at the flight bull rate', () => {
   for (const [id, flight] of Object.entries(FLIGHTS)) {
     const { DB } = buildHitTable(rules, flight).rows;
     close(DB.SB + DB.DB, flight.bullRate, 0.002, id);
+  }
+});
+
+test('aimRates agrees with the hit table and the documented values', () => {
+  const documented = {
+    C: [8.8, 2.9, 4.5], CC: [18.4, 6.2, 9.0], B: [26.7, 9.1, 12.7], BB: [34.6, 12.0, 16.0],
+    A: [43.6, 15.4, 19.6], AA: [55.5, 20.2, 24.2], SA: [70.5, 27.2, 30.3],
+  };
+  for (const [id, flight] of Object.entries(FLIGHTS)) {
+    const { rows } = buildHitTable(rules, flight);
+    const rates = aimRates(flight);
+    close(rates.bull, rows.DB.SB + rows.DB.DB, 1e-12, id);
+    close(rates.triple, rows.T7.T7, 1e-12, id);
+    close(rates.double, rows.D3.D3, 1e-12, id);
+    [rates.bull, rates.triple, rates.double].forEach((rate, i) => close(rate * 100, documented[id][i], 0.0501, id));
   }
 });
 

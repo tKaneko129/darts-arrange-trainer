@@ -1,6 +1,6 @@
 // 画面の流れと出題中の操作。
 import {
-  RANGES, FLIGHTS, applyDart, buildHitTable, createEvaluator, createOpponent, createQuiz,
+  RANGES, FLIGHTS, aimRates, applyDart, buildHitTable, createEvaluator, createOpponent, createQuiz,
   describeOpponent, grade, judgeTurn, pct, throwDart, validateRoute,
 } from '../engine/index.js';
 import { bustText } from './attempt.js';
@@ -113,6 +113,19 @@ function showFlightInfo() {
   $('flight-info').textContent = `レーティング ${min}〜${max}・01スタッツ ${stats}・ブル率 約${Math.round(bullRate * 100)}%`;
 }
 
+// 命中率の表。計算は初めて開いたときだけ行う
+let rates = null;
+function showRates() {
+  if (!$('rates').open) return;
+  rates ??= Object.entries(FLIGHTS).map(([id, flight]) => ({ id, label: flight.label, ...aimRates(flight) }));
+  const cell = (value) => el('td', {}, `${(value * 100).toFixed(1)}%`);
+  $('rates-body').replaceChildren(...rates.map(({ id, label, bull, triple, double }) => {
+    const current = id === settings.flight;
+    return el('tr', { class: current ? 'is-current' : '' },
+      el('th', { scope: 'row' }, current ? `${label}(選択中)` : label), cell(bull), cell(triple), cell(double));
+  }));
+}
+
 function initSetup() {
   const option = (name, value, label) =>
     el('label', {}, el('input', { type: 'radio', name, value }), el('span', {}, label));
@@ -126,12 +139,13 @@ function initSetup() {
       input.addEventListener('change', () => {
         settings[name] = input.value;
         saveSettings(settings);
-        if (name === 'flight') showFlightInfo();
+        if (name === 'flight') { showFlightInfo(); showRates(); }
         $('setup-message').textContent = '';
       });
     }
   }
   showFlightInfo();
+  $('rates').addEventListener('toggle', showRates);
   form.addEventListener('submit', (event) => {
     event.preventDefault();
     start('practice');
