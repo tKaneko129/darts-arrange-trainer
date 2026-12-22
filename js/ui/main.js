@@ -1,6 +1,6 @@
 // 画面の流れと出題中の操作。
 import {
-  RANGES, SKILLS, applyDart, buildHitTable, createEvaluator, createQuiz, grade, scoreOf, validateRoute,
+  RANGES, FLIGHTS, applyDart, buildHitTable, createEvaluator, createQuiz, grade, scoreOf, validateRoute,
 } from '../engine/index.js';
 import { createBoard } from './board-view.js';
 import { createKeypad } from './keypad-view.js';
@@ -26,19 +26,19 @@ const nextPaint = () => new Promise((resolve) => {
   requestAnimationFrame(() => setTimeout(() => { clearTimeout(timer); resolve(); }, 0));
 });
 
-function getEvaluator(rules, skill) {
-  const key = `${rules.out}|${rules.bull}|${skill}`;
+function getEvaluator(rules, flight) {
+  const key = `${rules.out}|${rules.bull}|${flight}`;
   if (!evaluators.has(key)) {
-    evaluators.set(key, createEvaluator(rules, buildHitTable(rules, { sigma: SKILLS[skill].sigma })));
+    evaluators.set(key, createEvaluator(rules, buildHitTable(rules, { sigma: FLIGHTS[flight].sigma })));
   }
   return evaluators.get(key);
 }
 
-const evaluatorKey = (rules, skill) => `${rules.out}|${rules.bull}|${skill}`;
+const evaluatorKey = (rules, flight) => `${rules.out}|${rules.bull}|${flight}`;
 
 // 評価器があればすぐに、なければ一度描画してから作って then を呼ぶ
-async function withEvaluator(rules, skill, then) {
-  if (!evaluators.has(evaluatorKey(rules, skill))) {
+async function withEvaluator(rules, flight, then) {
+  if (!evaluators.has(evaluatorKey(rules, flight))) {
     const mine = ++ticket;
     loading = true;
     await nextPaint();
@@ -46,7 +46,7 @@ async function withEvaluator(rules, skill, then) {
     loading = false;
   }
   try {
-    then(getEvaluator(rules, skill));
+    then(getEvaluator(rules, flight));
   } catch (error) {
     console.error(error);
     goHome();
@@ -78,23 +78,31 @@ function goHome() {
 
 /* ---- 設定 ---- */
 
+function showFlightInfo() {
+  const { rating: [min, max], statsFrom, bullRate } = FLIGHTS[settings.flight];
+  const stats = statsFrom ? `${statsFrom}〜` : `${FLIGHTS.CC.statsFrom}未満`;
+  $('flight-info').textContent = `レーティング ${min}〜${max}・01スタッツ ${stats}・ブル率 約${Math.round(bullRate * 100)}%`;
+}
+
 function initSetup() {
   const option = (name, value, label) =>
     el('label', {}, el('input', { type: 'radio', name, value }), el('span', {}, label));
   $('range-options').replaceChildren(...RANGES.map((r) => option('range', r.id, r.label)));
-  $('skill-options').replaceChildren(...Object.entries(SKILLS).map(([id, s]) => option('skill', id, s.label)));
+  $('flight-options').replaceChildren(...Object.entries(FLIGHTS).map(([id, s]) => option('flight', id, s.label)));
 
   const form = $('setup-form');
-  for (const name of ['out', 'bull', 'range', 'skill']) {
+  for (const name of ['out', 'bull', 'range', 'flight']) {
     for (const input of form.querySelectorAll(`input[name="${name}"]`)) {
       input.checked = input.value === String(settings[name]);
       input.addEventListener('change', () => {
         settings[name] = input.value;
         saveSettings(settings);
+        if (name === 'flight') showFlightInfo();
         $('setup-message').textContent = '';
       });
     }
   }
+  showFlightInfo();
   form.addEventListener('submit', (event) => {
     event.preventDefault();
     start();
@@ -111,15 +119,15 @@ async function start() {
     await nextPaint();
     if (mine !== ticket) return;
     const rules = { out: settings.out, bull: settings.bull };
-    const skill = settings.skill;
-    const evaluator = getEvaluator(rules, skill);
+    const flight = settings.flight;
+    const evaluator = getEvaluator(rules, flight);
     const range = RANGES.find((r) => r.id === settings.range);
     const questions = createQuiz({ evaluator, range, darts: 3 });
     if (!questions.length) {
       $('setup-message').textContent = 'この条件で出題できる点数がありません。出題範囲を変えてください。';
       return;
     }
-    session = { mode: 'practice', rules, skill, range, questions, index: 0, answered: 0 };
+    session = { mode: 'practice', rules, flight, range, questions, index: 0, answered: 0 };
     ask();
   } catch (error) {
     console.error(error);
@@ -141,12 +149,12 @@ function startReview(records, back) {
 
 function ask() {
   const question = session.questions[session.index];
-  // 復習は回答時のルールと想定レベルで出す
+  // 復習は回答時のルールとフライトで出す
   const rules = session.mode === 'review' ? { out: question.out, bull: question.bull } : session.rules;
-  const skill = session.mode === 'review' ? question.skill : session.skill;
-  withEvaluator(rules, skill, (evaluator) => {
+  const flight = session.mode === 'review' ? question.flight : session.flight;
+  withEvaluator(rules, flight, (evaluator) => {
     const { score, darts } = question;
-    turn = { score, darts, rules, skill, evaluator, route: [], afters: [], finished: false, hint: null, busy: false, saved: false };
+    turn = { score, darts, rules, flight, evaluator, route: [], afters: [], finished: false, hint: null, busy: false, saved: false };
     board = createBoard($('board'), rules, addDart);
     keypad = createKeypad($('keypad'), rules, addDart);
     const where = session.mode === 'review'
@@ -247,11 +255,11 @@ async function finishTurn(pass) {
   await nextPaint();
   if (mine !== ticket) return;
   try {
-    const { evaluator, rules, skill, score, darts, route } = current;
+    const { evaluator, rules, flight, score, darts, route } = current;
     if (!pass && !validateRoute(score, route, rules, darts).ok) throw new Error('invalid route');
     const best = evaluator.bestRoutes(score, { darts, limit: 3 });
     const record = {
-      t: Date.now(), score, darts, out: rules.out, bull: rules.bull, skill,
+      t: Date.now(), score, darts, out: rules.out, bull: rules.bull, flight,
       route: [], percent: null, pass, hint: Boolean(current.hint),
     };
     let evaluation = null;
@@ -266,7 +274,7 @@ async function finishTurn(pass) {
     const last = session.mode === 'review' && session.index === session.questions.length - 1;
     const back = session.back;
     renderEvaluation($('screen-evaluation'), {
-      record: { ...record, evaluation }, best, rules, skill, saveFailed: !current.saved,
+      record: { ...record, evaluation }, best, rules, flight, saveFailed: !current.saved,
       actions: [
         last ? { label: '履歴に戻る', onClick: back } : { label: '次の問題', onClick: next },
         { label: 'ホームに戻る', onClick: goHome },
@@ -286,9 +294,9 @@ function next() {
   session.index++;
   if (session.index >= session.questions.length) {
     // 一巡したら順番を変えて続ける
-    const { rules, skill, range, questions } = session;
+    const { rules, flight, range, questions } = session;
     session.questions = createQuiz({
-      evaluator: getEvaluator(rules, skill), range, darts: 3, avoid: questions[questions.length - 1].score,
+      evaluator: getEvaluator(rules, flight), range, darts: 3, avoid: questions[questions.length - 1].score,
     });
     session.index = 0;
   }
@@ -336,9 +344,9 @@ function openDetail(record) {
   if (loading) return;
   historyView.scrollY = window.scrollY;
   const rules = { out: record.out, bull: record.bull };
-  const { score, darts, skill, route, pass, percent } = record;
+  const { score, darts, flight, route, pass, percent } = record;
   const back = () => showHistory({ restore: true });
-  withEvaluator(rules, skill, (evaluator) => {
+  withEvaluator(rules, flight, (evaluator) => {
     let evaluation = null;
     if (!pass) {
       evaluation = evaluator.evaluate(score, route, { darts });
@@ -349,7 +357,7 @@ function openDetail(record) {
     renderEvaluation($('screen-evaluation'), {
       record: { ...record, evaluation },
       best: evaluator.bestRoutes(score, { darts, limit: 3 }),
-      rules, skill,
+      rules, flight,
       context: `${timeLabel(record.t)}・${OUT_LABELS[rules.out]}`,
       actions: [
         { label: 'もう一度解く', onClick: () => startReview([record], back) },

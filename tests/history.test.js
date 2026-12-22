@@ -14,7 +14,7 @@ function fake(initial) {
 }
 
 const record = (extra = {}) => ({
-  t: 1000, score: 40, darts: 3, out: 'double', bull: 'separate', skill: 'intermediate',
+  t: 1000, score: 40, darts: 3, out: 'double', bull: 'separate', flight: 'BB',
   route: ['D20'], percent: 100, pass: false, hint: false, ...extra,
 });
 const passed = (extra = {}) => record({ route: [], percent: null, pass: true, ...extra });
@@ -34,7 +34,7 @@ test('history ignores corrupt JSON and drops invalid items', () => {
   const bad = [
     null, 1, 'x', {}, record({ t: '1' }), record({ t: -1 }), record({ score: 0 }), record({ score: 40.5 }),
     record({ score: 181 }), record({ darts: 4 }), record({ out: 'x' }), record({ bull: 'x' }),
-    record({ skill: 'toString' }), record({ route: 'D20' }), record({ route: ['X1'] }), record({ route: [] }),
+    record({ flight: 'toString' }), record({ route: 'D20' }), record({ route: ['X1'] }), record({ route: [] }),
     record({ route: ['S20'] }), record({ percent: 101 }), record({ percent: -1 }), record({ percent: null }),
     record({ percent: '50' }), record({ pass: 1 }), record({ hint: null }),
     passed({ percent: 0 }), passed({ route: ['D20'] }),
@@ -46,6 +46,11 @@ test('history ignores corrupt JSON and drops invalid items', () => {
   const corrupt = fake('{');
   assert(appendHistory(record(), corrupt));
   equal(loadHistory(corrupt), [record()]);
+});
+
+test('history drops records saved with the old skill field', () => {
+  const { flight, ...rest } = record();
+  equal(loadHistory(fake(JSON.stringify([{ ...rest, skill: 'intermediate' }]))), []);
 });
 
 test('history keeps the newest 1000', () => {
@@ -96,7 +101,7 @@ test('review uses the latest answer per condition, newest first', () => {
   const records = [
     record({ t: 1, percent: 10 }),                  // 後で解き直したので対象外
     record({ t: 2, score: 32, route: ['D16'], percent: 79 }),
-    record({ t: 3, skill: 'beginner', hint: true }),
+    record({ t: 3, flight: 'C', hint: true }),
     passed({ t: 4, out: 'open' }),
     record({ t: 5, percent: 80 }),
     record({ t: 6, bull: 'fat', percent: 0 }),

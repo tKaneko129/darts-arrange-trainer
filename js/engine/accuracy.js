@@ -2,11 +2,24 @@
 import { BOARD_ORDER, DIM, aimPoint } from './board.js';
 import { listTargets } from './rules.js';
 
-/** 想定レベル。sigma (mm) は仮の設定値。 */
-export const SKILLS = Object.freeze({
-  beginner: Object.freeze({ label: '初級', sigma: 30 }),
-  intermediate: Object.freeze({ label: '中級', sigma: 18 }),
-  advanced: Object.freeze({ label: '上級', sigma: 10 }),
+// ブル中心を狙って SB の外径に入る確率が bullRate になる sigma (mm)
+const flight = (label, rating, statsFrom, bullRate) => Object.freeze({
+  label,
+  rating: Object.freeze(rating),
+  statsFrom,
+  bullRate,
+  sigma: DIM.sb / Math.sqrt(-2 * Math.log(1 - bullRate)),
+});
+
+/** フライト(弱い順)。区分と平均ブル率の出典は doc/evaluation.md。 */
+export const FLIGHTS = Object.freeze({
+  C: flight('C', [1, 3], 0, 0.0884),
+  CC: flight('CC', [4, 5], 50, 0.1841),
+  B: flight('B', [6, 7], 60, 0.2672),
+  BB: flight('BB', [8, 9], 70, 0.3461),
+  A: flight('A', [10, 12], 80, 0.4358),
+  AA: flight('AA', [13, 15], 95, 0.555),
+  SA: flight('SA', [16, 18], 116, 0.7045),
 });
 
 // 極座標で積分する。輪と扇の境界が格子の境界に一致するので、小さいブルでも面積誤差が出ない
@@ -91,7 +104,7 @@ function rotateRow(base, index) {
 /**
  * 狙い → 着弾セグメントの確率表を作る。
  * @param {{bull:'fat'|'separate'}} rules
- * @param {{sigma:number}} skill sigma は mm
+ * @param {{sigma:number}} flight sigma は mm
  * @returns {{sigma:number, rows:Object<string,Object<string,number>>}} 各行の和は 1
  */
 export function buildHitTable(rules, { sigma }) {

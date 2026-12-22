@@ -1,5 +1,5 @@
 // 回答履歴の保存と集計。DOM には触れない。形式は doc/spec.md の「履歴」。
-import { SKILLS, validateRoute } from '../engine/index.js';
+import { FLIGHTS, validateRoute } from '../engine/index.js';
 
 const KEY = 'arrange-lab:history:v1';
 const LIMIT = 1000;
@@ -13,10 +13,10 @@ const isInteger = (value, min, max) => Number.isInteger(value) && value >= min &
 /** 正しい形なら必要な項目だけを写して返し、そうでなければ null */
 function normalize(item) {
   if (!item || typeof item !== 'object') return null;
-  const { t, score, darts, out, bull, skill, route, percent, pass, hint } = item;
+  const { t, score, darts, out, bull, flight, route, percent, pass, hint } = item;
   // 8.64e15 は Date で扱える上限
   if (!isInteger(t, 0, 8.64e15) || !isInteger(darts, 1, 3) || !isInteger(score, 1, 60 * darts)) return null;
-  if (!OUTS.includes(out) || !BULLS.includes(bull) || !Object.keys(SKILLS).includes(skill)) return null;
+  if (!OUTS.includes(out) || !BULLS.includes(bull) || !Object.keys(FLIGHTS).includes(flight)) return null;
   if (typeof pass !== 'boolean' || typeof hint !== 'boolean') return null;
   if (!Array.isArray(route) || !route.every((seg) => typeof seg === 'string')) return null;
   if (pass) {
@@ -25,7 +25,7 @@ function normalize(item) {
     // validateRoute は的の名前と、上がりになることも確かめる
     return null;
   }
-  return { t, score, darts, out, bull, skill, route: route.slice(), percent, pass, hint };
+  return { t, score, darts, out, bull, flight, route: route.slice(), percent, pass, hint };
 }
 
 // localStorage は参照するだけで例外になることがあるので、呼び出し側の try の中で解決する
@@ -93,7 +93,7 @@ export function reviewQueue(records) {
   const queue = [];
   for (let i = records.length - 1; i >= 0; i--) {
     const r = records[i];
-    const key = [r.score, r.darts, r.out, r.bull, r.skill].join('|');
+    const key = [r.score, r.darts, r.out, r.bull, r.flight].join('|');
     if (seen.has(key)) continue;
     seen.add(key);
     if (r.pass || r.hint || r.percent < REVIEW_BELOW) queue.push(r);

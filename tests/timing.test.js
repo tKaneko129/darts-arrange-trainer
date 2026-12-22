@@ -1,12 +1,12 @@
 import { test, assert } from './harness.js';
-import { SKILLS, buildHitTable, createEvaluator } from '../js/engine/index.js';
+import { FLIGHTS, buildHitTable, createEvaluator } from '../js/engine/index.js';
 
 const log = typeof globalThis.print === 'function' ? globalThis.print : (s) => console.log(s);
 
 test('timing: first table + evaluate is quick', () => {
   const rules = { out: 'double', bull: 'separate' };
   const t0 = Date.now();
-  const table = buildHitTable(rules, SKILLS.intermediate);
+  const table = buildHitTable(rules, FLIGHTS.BB);
   const t1 = Date.now();
   const evaluator = createEvaluator(rules, table);
   evaluator.evaluate(170, ['T20', 'T20', 'DB']);
