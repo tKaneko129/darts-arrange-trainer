@@ -1,18 +1,25 @@
 // 評価画面と履歴画面の組み立て。
-import { FLIGHTS, buildComments, grade } from '../engine/index.js';
+import { FLIGHTS, buildComments, grade, leaveLabel } from '../engine/index.js';
 import { createSpreadBoard } from './board-view.js';
 import { OUT_LABELS, el, pct, routeText, shortName } from './state.js';
 
-function missText(miss, rules) {
+// 残り数字の良さは確率ではないので % ではなく点で示す
+const leaveText = (value) => `${leaveLabel(value)} ${Math.floor(value * 100 + 1e-9)}点`;
+
+function missText(miss, rules, score) {
   const name = shortName(miss.seg, rules);
   let after;
   if (miss.status === 'finish') after = '上がり';
-  else if (miss.status === 'bust') after = 'バースト';
+  else if (miss.status === 'bust') after = `バースト (${score}に戻る)`;
+  else if (typeof miss.leaveScore === 'number') {
+    const label = leaveLabel(miss.leaveScore);
+    after = `残り${miss.remaining}・${label === '普通' ? '普通の' : label}残り`;
+  }
   else after = `残り${miss.remaining}・${miss.canFinish ? 'まだ上がれる' : 'このターンは上がれない'}`;
   return `外れて ${name} (${pct(miss.prob)}) → ${after}`;
 }
 
-const metric = (label, value) => el('div', {}, el('dt', {}, label), el('dd', {}, pct(value)));
+const metric = (label, text) => el('div', {}, el('dt', {}, label), el('dd', {}, text));
 
 function bestList(best, rules) {
   return el('ol', { class: 'plain best' }, ...best.map((item) =>
@@ -49,7 +56,7 @@ export function renderEvaluation(section, { record, best, rules, flight, actions
       ...(best.length ? spreadSection('1番のおすすめの狙い', best[0].route, rules, flight) : []),
     );
   } else {
-    const { percent, finishProb, straightProb, followRate, steps, route } = evaluation;
+    const { percent, finishProb, straightProb, followRate, leaveScore, steps, route } = evaluation;
     const rank = evaluation.grade;
     parts.push(
       el('h1', { id: 'eval-title', tabindex: '-1', class: 'verdict' },
@@ -59,9 +66,10 @@ export function renderEvaluation(section, { record, best, rules, flight, actions
       el('p', { class: 'note' }, `${FLIGHTS[flight].label}フライト基準。最善ルートを100%としたモデル推定です。`),
       el('h2', {}, 'このルートの中身'),
       el('dl', { class: 'metrics' },
-        metric('このターンで上がれる確率', finishProb),
-        metric('ルートどおり全部入る確率', straightProb),
-        followRate === null || followRate === undefined ? null : metric('外しても上がり目が残る割合', followRate)),
+        metric('このターンで上がれる確率', pct(finishProb)),
+        metric('ルートどおり全部入る確率', pct(straightProb)),
+        followRate === null || followRate === undefined ? null : metric('外しても上がり目が残る割合', pct(followRate)),
+        metric('上がれなかったときの残り数字', leaveText(leaveScore))),
       el('ul', { class: 'plain comments', 'aria-label': '解説' },
         ...buildComments(evaluation).map((text) => el('li', {}, text))),
       el('h2', {}, '1投ごと'),
@@ -70,7 +78,7 @@ export function renderEvaluation(section, { record, best, rules, flight, actions
           el('div', { class: 'throw-head' },
             el('span', {}, `${i + 1}投目 ${shortName(step.seg, rules)} (${step.before} → ${step.after})`),
             el('span', {}, `命中 ${pct(step.hitProb)}`)),
-          el('ul', {}, ...step.misses.slice(0, 3).map((miss) => el('li', {}, missText(miss, rules))))))),
+          el('ul', {}, ...step.misses.slice(0, 3).map((miss) => el('li', {}, missText(miss, rules, score))))))),
       el('h2', {}, 'おすすめルート'),
       bestList(best, rules),
       ...spreadSection('あなたの狙い', route, rules, flight),
