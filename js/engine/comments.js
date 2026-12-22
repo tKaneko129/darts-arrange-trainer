@@ -1,4 +1,11 @@
 /** 評価結果の数値だけから短い解説を作る。 */
+import { leaveLabel } from './evaluate.js';
+
+const LEAVE_PHRASES = {
+  良い: '次のターンで上がりやすい、良い残りです。',
+  普通: '次のターンの上がりやすさは普通です。',
+  悪い: '次のターンで上がりにくい、悪い残りです。',
+};
 
 const percentText = (p) => {
   const value = p * 100;
@@ -8,7 +15,7 @@ const percentText = (p) => {
 
 /**
  * @param {object} evaluation createEvaluator().evaluate() の結果
- * @returns {string[]} 1〜3 件。ok でなければ空配列
+ * @returns {string[]} 1〜4 件。ok でなければ空配列
  */
 export function buildComments(evaluation) {
   if (!evaluation || !evaluation.ok) return [];
@@ -46,6 +53,18 @@ export function buildComments(evaluation) {
     }
   }
 
+  // 手持ちを使い切るルートは、最後の投が外れたときに次のターンへ残る数字を示す
+  if (steps.length === darts) {
+    const step = steps[darts - 1];
+    const miss = step.misses.find((m) => m.seg !== 'MISS') || step.misses[0];
+    if (miss) {
+      const head = `${darts}投目の${name(step.seg)}が${name(miss.seg)}に外れ`;
+      if (miss.status === 'finish') comments.push(`${head}ても、そのまま上がりです。`);
+      else if (miss.status === 'bust') comments.push(`${head}るとバーストして${evaluation.score}点に戻ります。`);
+      else comments.push(`${head}ると残り${miss.remaining}点。${LEAVE_PHRASES[leaveLabel(miss.leaveScore)]}`);
+    }
+  }
+
   if (percent < 80 && best.route.join() !== route.join()) {
     const recommended = best.route.map(name).join('→');
     // 評価は狙いやすさも含むので、おすすめの上がれる確率が高いとは限らない
@@ -53,5 +72,5 @@ export function buildComments(evaluation) {
       ? `おすすめの${recommended}は、このターンで上がれる確率が${percentText(best.finishProb)}です(このルートは${percentText(finishProb)})。`
       : `おすすめは${recommended}です。このルートを全投狙いどおりに当てる確率は${percentText(evaluation.straightProb)}です。`);
   }
-  return comments.slice(0, 3);
+  return comments.slice(0, 4);
 }

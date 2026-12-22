@@ -52,9 +52,10 @@ createEvaluator(rules, hitTable)    // 内部でメモ化したオブジェク�
   .bestRoutes(score, { darts = 3, limit = 3 })  // [{ route, percent, finishProb }] 良い順
   .evaluate(score, route, { darts = 3 })        // Evaluation
 grade(percent)         // { rank:'S'|'A'|'B'|'C'|'D', label }
+leaveLabel(score)      // '良い'|'普通'|'悪い'
 
 // comments.js
-buildComments(evaluation)           // 日本語の短い解説 string[](1〜3 件)
+buildComments(evaluation)           // 日本語の短い解説 string[](1〜4 件)
 
 // quiz.js
 RANGES                 // [{ id, label, min, max }]
@@ -69,8 +70,10 @@ createQuiz({ evaluator, range, count, darts = 3, rng = Math.random, avoid })
   ok, reason,              // ok=false のときは以下なし
   score, route, darts, percent, grade,
   finishProb, straightProb, followRate,
+  leaveScore,              // 0〜1 残り数字の良さ
   steps: [{ seg, before, after, hitProb,
-            misses: [{ seg, prob, status, remaining, canFinish }] }],
+            misses: [{ seg, prob, status, remaining, canFinish,
+                        leaveScore }] }],   // その外れでターンが終わるときだけ数値、他は null
   best: { route, percent, finishProb },
   bullAsOne                // true なら SB/DB を「BULL」と表記する
 }
