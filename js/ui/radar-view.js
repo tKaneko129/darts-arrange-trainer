@@ -13,7 +13,7 @@ function svg(tag, attributes, text) {
 }
 
 /** @param {{label:string, score:number|null}[]} axes 真上から時計回り */
-export function createRadar(axes) {
+function createRadar(axes) {
   const at = (i, r) => {
     const angle = (2 * Math.PI * i) / axes.length;
     return [r * Math.sin(angle), -r * Math.cos(angle)];
@@ -49,4 +49,21 @@ export function createRadar(axes) {
     );
   });
   return el('div', { class: 'radar' }, root);
+}
+
+/**
+ * 五角形と、軸の意味を書いた開閉欄。
+ * @param {object[]} axes createRadar と同じ
+ * @param {Object<string,string>} notes 軸の id ごとの説明
+ * @param {string} footer 点数の付け方の説明
+ */
+export function axisSection(axes, notes, footer) {
+  return [
+    el('h2', {}, 'アレンジの5軸'),
+    createRadar(axes),
+    el('details', { class: 'help axis-help' },
+      el('summary', {}, '5軸の見方'),
+      el('dl', {}, ...axes.flatMap(({ id, label }) => [el('dt', {}, label), el('dd', {}, notes[id])])),
+      el('p', {}, footer)),
+  ];
 }

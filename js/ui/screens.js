@@ -1,9 +1,18 @@
 // 評価画面と履歴画面の組み立て。
-import { FLIGHTS, buildBestReasons, buildComments, grade, leaveLabel, leavePoints, pct, sigmaOf } from '../engine/index.js';
+import { FLIGHTS, buildBestReasons, buildComments, grade, leaveLabel, leavePoints, pct, routeAxes, sigmaOf } from '../engine/index.js';
 import { analyzeAttempt } from './attempt.js';
 import { createSpreadBoard } from './board-view.js';
 import { replayTurn, summarize } from './history.js';
+import { axisSection } from './radar-view.js';
 import { OUT_LABELS, el, outShort, resultText, routeText, shortName } from './state.js';
+
+const AXIS_NOTES = {
+  plan: 'このターンで上がれる確率。外れた後の立て直しも含む',
+  aim: 'ルートどおり全部入る確率。難しい的を重ねていないか',
+  finish: '最後に狙う上がりの的の入りやすさ',
+  cover: '途中で外れても、このターンで上がれる形が残るか',
+  leave: '上がれなかったときに、次のターンが楽な数字が残るか',
+};
 
 const leaveText = (value) => `${leaveLabel(value)} ${leavePoints(value)}`;
 
@@ -148,6 +157,8 @@ export function renderEvaluation(section, { record, best, comparison, rules, fli
       verdict(rank.rank, rank.label, percent),
       el('p', { class: 'route-line' }, routeText(route, rules)),
       el('p', { class: 'note' }, `${FLIGHTS[flight].label}フライト基準。最善ルートを100%としたモデル推定です。`),
+      ...axisSection(routeAxes(evaluation, comparison.best), AXIS_NOTES,
+        '1番のおすすめを100点とした比です(上回っても100点)。%は総合の式で計算するので、5軸の平均とは一致しません。'),
       el('h2', {}, 'このルートの中身'),
       el('dl', { class: 'metrics' },
         metric('このターンで上がれる確率', pct(finishProb)),

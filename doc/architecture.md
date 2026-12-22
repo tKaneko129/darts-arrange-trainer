@@ -63,6 +63,7 @@ createEvaluator(rules, hitTable)    // 内部でメモ化したオブジェク�
     //    hit, hitValue, missValue  的に入る確率と、入った後・外れた後の価値 }]
     // leave は finish、missValue は hit がほぼ 1 のとき null
 grade(percent)         // { rank:'S'|'A'|'B'|'C'|'D', label }
+routeAxes(evaluation, best)  // 練習の 5 軸 [{ id, label, score }] 0〜1。best は 1 番のルートの Evaluation
 leaveLabel(score)      // '良い'|'普通'|'悪い'
 
 // comments.js

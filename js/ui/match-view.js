@@ -1,6 +1,6 @@
 // 実践モードの評価画面の組み立て。
 import { FLIGHTS, buildMatchComments, pct } from '../engine/index.js';
-import { createRadar } from './radar-view.js';
+import { axisSection } from './radar-view.js';
 import { actionBar, metric, verdict } from './screens.js';
 import { el, resultText, shortName } from './state.js';
 
@@ -11,13 +11,13 @@ const SCENES = {
 };
 // 段階の言葉のうち、ルートの評価向けのものを実践向けに言い換える
 const LABELS = { A: '良い判断', D: '見直したい' };
-const AXIS_NOTES = [
-  ['戦況分析', '相手の残りに合わせて、上がりにいくか残すかを選べたか'],
-  ['計画', '1投目が、残りの投と次のターンまで見通した的だったか'],
-  ['狙い', '腕前に合う入りやすさで、外れても続けられる的だったか'],
-  ['着弾後の判断', '2・3投目で、実際の残りに合わせて選び直せたか'],
-  ['残し方', '上がれなかったときに、次のターンで上がりやすい数字になるか'],
-];
+const AXIS_NOTES = {
+  situation: '相手の残りに合わせて、上がりにいくか残すかを選べたか',
+  plan: '1投目が、残りの投と次のターンまで見通した的だったか',
+  aim: '腕前に合う入りやすさで、外れても続けられる的だったか',
+  adjust: '2・3投目で、実際の残りに合わせて選び直せたか',
+  leave: '上がれなかったときに、次のターンで上がりやすい数字になるか',
+};
 const points = (value) => `${Math.round(value * 100)}点`;
 
 function throwItem(step, index, rules) {
@@ -52,13 +52,8 @@ export function renderMatchEvaluation(section, { evaluation, currentPercent = ev
     el('p', { class: 'note' }, `${FLIGHTS[flight].label}フライト基準のモデル推定です。`),
     currentPercent === percent ? null
       : el('p', { class: 'note' }, `保存した後に計算方法が変わりました。今の計算では${currentPercent}%です。以下は今の計算の値です。`),
-    el('h2', {}, 'アレンジの5軸'),
-    createRadar(evaluation.axes),
+    ...axisSection(evaluation.axes, AXIS_NOTES, 'その場面で最善の的を100点とした比で、%は5軸の平均です。'),
     steps.length > 1 ? null : el('p', { class: 'note' }, '1投で終わったので、着弾後の判断は採点しません。'),
-    el('details', { class: 'help axis-help' },
-      el('summary', {}, '5軸の見方'),
-      el('dl', {}, ...AXIS_NOTES.flatMap(([label, text]) => [el('dt', {}, label), el('dd', {}, text)])),
-      el('p', {}, 'その場面で最善の的を100点とした比で、%は5軸の平均です。')),
     el('ul', { class: 'plain comments', 'aria-label': '解説' },
       ...buildMatchComments(evaluation).map((text) => el('li', {}, text))),
     el('h2', {}, '戦況'),
