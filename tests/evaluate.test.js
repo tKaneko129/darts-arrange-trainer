@@ -1,5 +1,5 @@
 import { test, assert, equal, close, seeded } from './harness.js';
-import { FLIGHTS, buildHitTable, createEvaluator, validateRoute, buildComments, grade, leaveLabel, listTargets, scoreOf, canFinishWith, applyDart, aimPoint, segmentAt } from '../js/engine/index.js';
+import { FLIGHTS, buildHitTable, createEvaluator, validateRoute, buildComments, buildBestReasons, explainBest, pct, leavePoints, grade, leaveLabel, listTargets, scoreOf, canFinishWith, applyDart, aimPoint, segmentAt } from '../js/engine/index.js';
 
 const cache = new Map();
 function evaluatorFor(out, bull, level = 'BB') {
@@ -305,21 +305,113 @@ test('comment about the last dart when the route uses every dart', () => {
   assert(!buildComments(ev.evaluate(52, ['S20', 'D16'])).some(leaveSentence));
 });
 
-test('best route is 100 for every finishable score, rule and dart count', () => {
-  for (const out of ['open', 'master', 'double']) {
-    for (const bull of ['fat', 'separate']) {
-      // 他のテストのメモを持ち越さず、終わったら解放する
-      const rules = { out, bull };
-      const ev = createEvaluator(rules, buildHitTable(rules, FLIGHTS.BB));
-      for (let darts = 1; darts <= 3; darts++) {
-        for (let score = 2; score <= 180; score++) {
-          if (!ev.canFinish(score, darts)) continue;
-          const [best] = ev.bestRoutes(score, { darts, limit: 1 });
-          const e = ev.evaluate(score, best.route, { darts });
-          assert(best.percent === 100 && e.percent === 100 && e.leaveScore > 0 && e.leaveScore <= 1,
-            `${out} ${bull} ${score}/${darts} ${best.percent} ${e.percent} ${e.leaveScore}`);
+// 理由の文の形と、並べた数値の大小が「勝ち・負け」と合うことを調べる
+function checkReasons(ev, best, rival, where) {
+  const reasons = buildBestReasons(best, rival, { rivalIsUser: false });
+  const message = `${where}: ${reasons.join(' / ')}`;
+  assert(reasons.length >= 1 && reasons.length <= 4, message);
+  assert(reasons.every((r) => r && !/NaN|undefined|null|Infinity/.test(r)), message);
+  if (!rival) return;
+  // 「0.1%未満」は 0.1% より小さい
+  const number = (text) => parseFloat(text) - (text.endsWith('未満') ? 0.01 : 0);
+  const { wins, loss } = explainBest(best, rival);
+  for (const item of loss ? [...wins, loss] : wins) {
+    if (item.bestText === null) continue;
+    assert((number(item.bestText) - number(item.rivalText)) * item.contribution > 0, message);
+  }
+}
+
+// 全点数の走査は重いので、BB では 100% の確認と理由の確認で評価器を共有する
+test('best route is 100 and reasons hold for every finishable score and rule', () => {
+  for (const level of ['C', 'BB', 'SA']) {
+    for (const out of ['open', 'master', 'double']) {
+      for (const bull of ['fat', 'separate']) {
+        // 他のテストのメモを持ち越さず、終わったら解放する
+        const rules = { out, bull };
+        const ev = createEvaluator(rules, buildHitTable(rules, FLIGHTS[level]));
+        for (let darts = level === 'BB' ? 1 : 3; darts <= 3; darts++) {
+          for (let score = 2; score <= 180; score++) {
+            if (!ev.canFinish(score, darts)) continue;
+            const top = ev.bestRoutes(score, { darts, limit: darts === 3 ? 2 : 1 });
+            const [best, rival] = top.map((item) => ev.evaluate(score, item.route, { darts }));
+            const where = `${level} ${out} ${bull} ${score}/${darts}`;
+            assert(top[0].percent === 100 && best.percent === 100 && best.leaveScore > 0 && best.leaveScore <= 1,
+              `${where} ${top[0].percent} ${best.percent} ${best.leaveScore}`);
+            if (darts === 3) checkReasons(ev, best, rival ?? null, where);
+          }
         }
       }
     }
   }
+});
+
+test('factors split the J ratio into log contributions', () => {
+  for (const [out, bull] of [['open', 'fat'], ['double', 'separate'], ['master', 'fat']]) {
+    const { rules, ev } = evaluatorFor(out, bull);
+    for (const score of [32, 40, 61, 100]) {
+      const { routes } = reference(rules, score);
+      const top = ev.evaluate(score, ev.bestRoutes(score, { limit: 1 })[0].route);
+      const product = (e) => e.factors.value * e.factors.straight * e.factors.leave;
+      const step = Math.max(1, Math.floor(routes.length / 50));
+      for (let i = 0; i < routes.length; i += step) {
+        const e = ev.evaluate(score, routes[i].route);
+        close(product(e), routes[i].j, 1e-12);
+        const sum = ['value', 'straight', 'leave']
+          .reduce((total, key) => total + Math.log(top.factors[key] / e.factors[key]), 0);
+        close(sum, Math.log(routes[0].j / routes[i].j), 1e-9);
+        equal(e.percent, Math.round((100 * product(e)) / product(top)));
+      }
+    }
+  }
+});
+
+test('best reasons for the only route', () => {
+  const { ev } = evaluatorFor('double', 'separate');
+  equal(ev.bestRoutes(170).length, 1);
+  equal(buildBestReasons(ev.evaluate(170, ['T20', 'T20', 'DB']), null),
+    ['この点数で上がれるルートは T20→T20→DB だけです。']);
+});
+
+test('best reasons call another 100% route practically equal', () => {
+  const { ev } = evaluatorFor('double', 'separate');
+  const best = ev.evaluate(40, ['D20']);
+  const text = buildBestReasons(best, { ...best, route: ['S20', 'D10'] }, { rivalIsUser: true });
+  assert(text[0].includes('互角'), text[0]);
+  assert(text.every((t) => !t.includes('上回')), text.join(' / '));
+});
+
+test('best reasons say when the stored percent is outdated', () => {
+  const { ev } = evaluatorFor('double', 'separate');
+  const best = ev.evaluate(52, ev.bestRoutes(52)[0].route);
+  const user = ev.evaluate(52, ['S16', 'D18']);
+  const options = { rivalIsUser: true, storedPercent: user.percent };
+  assert(!buildBestReasons(best, user, options)[0].includes('今の計算'));
+  const old = buildBestReasons(best, user, { ...options, storedPercent: user.percent - 1 })[0];
+  assert(old.includes(`今の計算では${user.percent}%`), old);
+  const own = buildBestReasons(best, user, { rivalIsUser: false, storedPercent: 90 })[0];
+  assert(own.startsWith('今の計算では'), own);
+});
+
+test('best reasons omit finish numbers when they point the other way', () => {
+  const side = (value, finishProb) => ({
+    factors: { value, straight: 1, leave: 1 }, finishProb, straightProb: 0.1, leaveScore: 0.9,
+  });
+  equal(explainBest(side(0.5, 0.3), side(0.4, 0.35)).wins.map((i) => [i.factor, i.bestText, i.rivalText]),
+    [['value', null, null]]);
+  equal(explainBest(side(0.4, 0.35), side(0.5, 0.3)).loss.bestText, null);
+});
+
+test('shared number formats', () => {
+  equal([0.0005, 0.052, 0.114].map(pct), ['0.1%未満', '5.2%', '11%']);
+  equal(leavePoints(0.939), '93点');
+});
+
+test('best reasons use a ratio when both numbers display the same', () => {
+  // ルートどおりに入る確率はどちらも「0.1%未満」だが、大きな差がある
+  const { ev } = evaluatorFor('open', 'separate', 'C');
+  const [best, rival] = ev.bestRoutes(138, { limit: 2 }).map((r) => ev.evaluate(138, r.route));
+  assert(rival.percent < 90);
+  const straight = explainBest(best, rival).wins.find((i) => i.factor === 'straight');
+  assert(straight && straight.bestText === null && /^約\d+\.\d倍$/.test(straight.times), JSON.stringify(straight));
+  assert(buildBestReasons(best, rival).some((t) => t.includes(straight.times)));
 });
