@@ -11,7 +11,7 @@
 index.html
 css/style.css
 js/engine/  board.js rules.js accuracy.js evaluate.js comments.js quiz.js index.js
-js/ui/      main.js state.js history.js board-view.js keypad-view.js screens.js
+js/ui/      main.js state.js history.js attempt.js board-view.js keypad-view.js screens.js
 tests/      run.js  *.test.js
 doc/
 ```
@@ -93,6 +93,12 @@ createQuiz({ evaluator, range, count, darts = 3, rng = Math.random, avoid })
 ダブルアウトでも、上がりではない投での SB/DB の着弾は同点なので命中とみなす。
 
 `darts` を全 API が受け取るのは、残り本数が変わる出題([roadmap.md](roadmap.md))に備えるため。
+
+## 失敗の分析 (`js/ui/attempt.js`)
+
+上がりになっていないルート(残り点数の表示が OFF のときだけ評価できる)の理由と、1 投ごとの残りを作る。DOM には触れない。
+engine の `evaluate` は上がりになるルートだけを受け取るので、`validateRoute` で失敗と分かったルートは渡さない。
+履歴に失敗の印は持たず、開くときに `validateRoute` で判定する。
 
 ## 履歴モジュール (`js/ui/history.js`)
 

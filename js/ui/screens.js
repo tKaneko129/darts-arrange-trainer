@@ -1,7 +1,8 @@
 // 評価画面と履歴画面の組み立て。
 import { FLIGHTS, buildBestReasons, buildComments, grade, leaveLabel, leavePoints, pct } from '../engine/index.js';
+import { analyzeAttempt } from './attempt.js';
 import { createSpreadBoard } from './board-view.js';
-import { OUT_LABELS, el, routeText, shortName } from './state.js';
+import { OUT_LABELS, el, outShort, routeText, shortName } from './state.js';
 
 const leaveText = (value) => `${leaveLabel(value)} ${leavePoints(value)}`;
 
@@ -64,28 +65,68 @@ function spreadSection(title, route, rules, flight) {
   ];
 }
 
+// 1 番のおすすめと、その理由、狙う位置。パスと失敗で使う
+function bestOnlySections(best, comparison, rules, flight) {
+  return [
+    el('h2', {}, 'おすすめルート'),
+    bestList(best, rules),
+    ...reasonSection(comparison, rules),
+    el('p', { class: 'note' }, `${FLIGHTS[flight].label}フライト基準のモデル推定です。`),
+    ...(best.length ? spreadSection('1番のおすすめの狙い', best[0].route, rules, flight) : []),
+  ];
+}
+
+// バーストは計算の欄に出す
+const ROW_MARKS = { finish: '上がり', extra: '余分な投', unthrown: '投げていません' };
+
+// 上がりになっていないルート。評価の代わりに理由と 1 投ごとの計算を出す
+function failureSections({ score, darts, route }, rules) {
+  const { reason, rows } = analyzeAttempt(score, route, rules, darts, {
+    segName: (seg) => shortName(seg, rules), outName: OUT_LABELS[rules.out],
+  });
+  const calculation = ({ status, before, after }) => {
+    if (before === undefined) return '';
+    return ` (${before} → ${status === 'bust' ? 'バースト' : after})`;
+  };
+  return [
+    el('h1', { id: 'eval-title', tabindex: '-1', class: 'verdict' },
+      el('span', { class: 'percent' }, '0', el('small', {}, '%')),
+      el('span', { class: 'rank' }, '失敗')),
+    el('p', { class: 'route-line' }, routeText(route, rules)),
+    el('p', { class: 'fail-reason' }, reason),
+    el('h2', {}, '1投ごと'),
+    el('ol', { class: 'plain' }, ...rows.map((row, i) =>
+      el('li', { class: 'throw' },
+        el('div', { class: 'throw-head' },
+          el('span', {}, `${i + 1}投目 ${shortName(row.seg, rules)}${calculation(row)}`),
+          ROW_MARKS[row.status] ? el('span', { class: 'throw-mark' }, ROW_MARKS[row.status]) : null)))),
+  ];
+}
+
 /**
  * 評価の詳細。出題直後と履歴の両方で使う。
- * @param {object} options.record 表示する回答。evaluation は pass でないときだけ使う
+ * @param {object} options.record 表示する回答。pass でなく evaluation が null なら失敗の表示
  * @param {{label:string, onClick:()=>void}[]} options.actions 先頭が主ボタン
  * @param {object|null} options.comparison 1 番のルートと比較相手の評価
  */
 export function renderEvaluation(section, { record, best, comparison, rules, flight, actions, context, saveFailed }) {
   const { evaluation, pass, hint, score } = record;
   const kicker = [context, `残り ${score}`, hint && 'ヒントあり'].filter(Boolean).join('・');
-  const parts = [el('p', { class: 'kicker' }, kicker)];
+  const parts = [
+    el('div', { class: 'eval-actions' }, ...actions.map(({ label, onClick }, i) =>
+      el('button', { type: 'button', class: i ? 'btn' : 'btn btn-primary', onclick: onClick }, label))),
+    el('p', { class: 'kicker' }, kicker),
+  ];
   if (saveFailed) parts.push(el('p', { class: 'save-failed', role: 'alert' }, '履歴を保存できませんでした'));
 
   if (pass) {
     parts.push(
       el('h1', { id: 'eval-title', tabindex: '-1' }, 'パス'),
       el('p', { class: 'note' }, 'この問題は平均に含めません。'),
-      el('h2', {}, 'おすすめルート'),
-      bestList(best, rules),
-      ...reasonSection(comparison, rules),
-      el('p', { class: 'note' }, `${FLIGHTS[flight].label}フライト基準のモデル推定です。`),
-      ...(best.length ? spreadSection('1番のおすすめの狙い', best[0].route, rules, flight) : []),
+      ...bestOnlySections(best, comparison, rules, flight),
     );
+  } else if (!evaluation) {
+    parts.push(...failureSections(record, rules), ...bestOnlySections(best, comparison, rules, flight));
   } else {
     const { percent, finishProb, straightProb, followRate, leaveScore, steps, route } = evaluation;
     const rank = evaluation.grade;
@@ -117,8 +158,6 @@ export function renderEvaluation(section, { record, best, comparison, rules, fli
     );
   }
 
-  parts.push(el('div', { class: 'screen-actions' }, ...actions.map(({ label, onClick }, i) =>
-    el('button', { type: 'button', class: i ? 'btn' : 'btn btn-primary', onclick: onClick }, label))));
   section.replaceChildren(...parts);
 }
 
@@ -131,12 +170,10 @@ export const timeLabel = (t) => {
   return `${d.getMonth() + 1}/${d.getDate()} ${d.getHours()}:${pad(d.getMinutes())}`;
 };
 
-const outShort = (out) => OUT_LABELS[out].replace('アウト', '');
-
 function recordRow(record, onOpen) {
   const rules = { out: record.out, bull: record.bull };
   const level = `${FLIGHTS[record.flight].label}フライト`;
-  const bull = record.bull === 'fat' ? '50/50' : '25・50';
+  const bull = record.bull === 'fat' ? '50/50' : '25/50';
   const flag = record.pass ? 'パス' : record.hint ? 'ヒント' : null;
   const d = new Date(record.t);
   const name = [

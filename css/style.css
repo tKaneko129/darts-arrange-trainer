@@ -57,14 +57,17 @@ legend { padding: 0; font-size: .875rem; color: var(--muted); margin-bottom: 2px
 .seg input:focus-visible + span { outline: 3px solid var(--brass); outline-offset: -4px; }
 #flight-options span { padding: 0 2px; }
 .flight-info { margin-top: 4px; font-size: .8125rem; line-height: 1.4; }
-.seg-wrap { flex-wrap: wrap; border: 0; gap: 4px; overflow: visible; }
-.seg-wrap label, .seg-wrap label + label { flex: 1 0 30%; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+/* 中身の幅に合わせて 1 行に収め、足りないときだけ折り返す */
+.seg-fit { flex-wrap: wrap; }
+.seg-fit label { flex: 1 1 auto; box-shadow: 0 -1px 0 var(--line); }
+.seg-fit span { padding: 0 4px; font-size: .8125rem; }
 .message { font-size: .875rem; color: var(--chalk); }
 
 /* setup */
 #home-title { font-size: 1.75rem; }
 #setup-form { margin-top: 12px; }
 .field { margin-bottom: 8px; }
+.field-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 #start { margin-top: 16px; min-height: 56px; font-size: 1.125rem; }
 .help { margin-top: 8px; color: var(--muted); font-size: .875rem; }
 .help summary { min-height: 44px; display: flex; align-items: center; gap: 8px; cursor: pointer; text-decoration: underline; }
@@ -85,13 +88,16 @@ legend { padding: 0; font-size: .875rem; color: var(--muted); margin-bottom: 2px
   height: 100vh; height: 100dvh; min-height: 540px;
   padding: 4px 12px max(8px, env(safe-area-inset-bottom));
 }
-.q-bar { grid-area: bar; display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--muted); font-size: .875rem; border-bottom: 1px solid var(--line); }
-.q-head { grid-area: head; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.q-head h1 { display: flex; align-items: baseline; gap: 6px; }
+.q-bar { grid-area: bar; display: flex; align-items: center; justify-content: space-between; gap: 6px; color: var(--muted); font-size: .875rem; border-bottom: 1px solid var(--line); }
+#progress { flex: 1 1 0; min-width: 0; line-height: 1.35; }
+#progress span { display: inline-block; white-space: nowrap; }
+.q-bar .btn { padding: 0 4px; }
+.q-head { grid-area: head; display: flex; justify-content: center; }
+.q-head h1 { display: flex; align-items: baseline; gap: 8px; }
 .score-label { white-space: nowrap; font-size: .875rem; font-weight: 400; color: var(--muted); }
-.score { font-size: clamp(3.25rem, 19vw, 4.5rem); font-weight: 800; line-height: 1; letter-spacing: -.02em; }
-.mode { flex: 0 1 176px; }
-.mode .seg span { font-size: .8125rem; }
+.score { font-size: clamp(4.5rem, min(30vw, 16vh), 7.5rem); font-weight: 800; line-height: .9; letter-spacing: -.02em; }
+.mode { flex: none; }
+.mode .seg span { padding: 0 6px; font-size: .8125rem; }
 .slots { grid-area: slots; display: flex; gap: 6px; margin: 0; padding: 0; list-style: none; }
 .slot { flex: 1 1 0; min-width: 0; text-align: center; border-bottom: 2px solid var(--line); padding-bottom: 2px; line-height: 1.3; }
 .slot-seg { display: block; font-size: 1.25rem; font-weight: 700; min-height: 26px; }
@@ -131,6 +137,16 @@ legend { padding: 0; font-size: .875rem; color: var(--muted); margin-bottom: 2px
 .hint-ring { fill: none; stroke: var(--brass); stroke-width: 5; stroke-dasharray: 7 4; pointer-events: none; }
 
 /* evaluation and history */
+/* 次の問題へすぐ進めるよう、操作は上端に残す */
+.eval-actions {
+  position: sticky; top: 0; z-index: 1; display: flex; gap: 8px;
+  margin: -16px -16px 12px; padding: max(8px, env(safe-area-inset-top)) 16px 8px;
+  background: var(--ground); border-bottom: 1px solid var(--line);
+}
+.eval-actions .btn-primary { flex: 1 1 auto; }
+#screen-evaluation :is(h1, h2, h3) { scroll-margin-top: calc(72px + env(safe-area-inset-top)); }
+.fail-reason { margin-top: 8px; font-weight: 700; }
+.throw-mark { color: var(--brass); }
 .kicker { color: var(--muted); font-size: .875rem; }
 .verdict { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 16px; margin-top: 4px; }
 .percent { font-size: 5rem; font-weight: 800; line-height: 1.1; }

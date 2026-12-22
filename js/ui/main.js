@@ -1,12 +1,13 @@
 // 画面の流れと出題中の操作。
 import {
-  RANGES, FLIGHTS, applyDart, buildHitTable, createEvaluator, createQuiz, grade, scoreOf, validateRoute,
+  RANGES, FLIGHTS, applyDart, buildHitTable, createEvaluator, createQuiz, grade, validateRoute,
 } from '../engine/index.js';
+import { bustText } from './attempt.js';
 import { createBoard } from './board-view.js';
 import { createKeypad } from './keypad-view.js';
 import { appendHistory, clearHistory, loadHistory, reviewQueue, summarize } from './history.js';
 import { renderEvaluation, renderHistory, timeLabel } from './screens.js';
-import { OUT_LABELS, el, loadSettings, longName, saveSettings, shortName } from './state.js';
+import { OUT_LABELS, el, loadSettings, longName, outShort, saveSettings, shortName } from './state.js';
 
 const $ = (id) => document.getElementById(id);
 const settings = loadSettings();
@@ -110,7 +111,7 @@ function initSetup() {
   $('flight-options').replaceChildren(...Object.entries(FLIGHTS).map(([id, s]) => option('flight', id, s.label)));
 
   const form = $('setup-form');
-  for (const name of ['out', 'bull', 'range', 'flight']) {
+  for (const name of ['out', 'bull', 'rest', 'range', 'flight']) {
     for (const input of form.querySelectorAll(`input[name="${name}"]`)) {
       input.checked = input.value === String(settings[name]);
       input.addEventListener('change', () => {
@@ -173,13 +174,14 @@ function ask() {
   const flight = session.mode === 'review' ? question.flight : session.flight;
   withEvaluator(rules, flight, (evaluator) => {
     const { score, darts } = question;
-    turn = { score, darts, rules, flight, evaluator, route: [], afters: [], finished: false, hint: null, busy: false, saved: false };
+    turn = { score, darts, rules, flight, evaluator, route: [], afters: [], finished: false, hint: null, busy: false, saved: false, hideRest: settings.rest === 'off' };
     board = createBoard($('board'), rules, addDart);
     keypad = createKeypad($('keypad'), rules, addDart);
     const where = session.mode === 'review'
       ? `復習 ${session.index + 1} / ${session.questions.length}`
       : `${session.answered + 1}問目`;
-    $('progress').textContent = `${where}・${OUT_LABELS[rules.out]}`;
+    // 幅が狭いときは区切りの後ろで 2 行にする
+    $('progress').replaceChildren(el('span', {}, `${where}・`), el('span', {}, outShort(rules.out)));
     $('score').textContent = String(score);
     update(`残り${score}。${darts}本以内の上がりルートを入力してください。`);
     showMode();
@@ -195,7 +197,7 @@ function showMode() {
 const remaining = () => (turn.afters.length ? turn.afters[turn.afters.length - 1] : turn.score);
 
 function update(message) {
-  const { route, afters, darts, finished, hint, busy } = turn;
+  const { route, afters, darts, finished, hint, busy, hideRest } = turn;
   $('slots').replaceChildren(...Array.from({ length: darts }, (_, i) => {
     const seg = route[i];
     const filled = seg !== undefined;
@@ -203,29 +205,31 @@ function update(message) {
     return el('li', { class: `slot${filled ? ' is-filled' : ''}${done ? ' is-finish' : ''}` },
       el('span', { class: 'visually-hidden' }, `${i + 1}投目`),
       el('span', { class: 'slot-seg' }, filled ? shortName(seg, turn.rules) : '−'),
-      el('span', { class: 'slot-rest' }, filled ? (done ? '上がり' : `残り${afters[i]}`) : `${i + 1}投目`));
+      el('span', { class: 'slot-rest' }, !filled ? `${i + 1}投目` : hideRest ? '' : done ? '上がり' : `残り${afters[i]}`));
   }));
   board.show(route, hint);
   keypad.showHint(hint);
   $('undo').disabled = busy || !route.length;
   $('hint').disabled = busy || Boolean(hint);
   $('pass').disabled = busy;
-  $('submit').disabled = busy || !finished;
+  $('submit').disabled = busy || (!hideRest && !finished);
   $('submit').textContent = busy ? '計算中…' : '評価する';
   if (message !== undefined) $('q-message').textContent = message;
-}
-
-function bustReason(seg) {
-  const rest = remaining() - scoreOf(seg, turn.rules);
-  const name = shortName(seg, turn.rules);
-  if (rest < 0) return `${name}はバースト: 残り${remaining()}を超えます。`;
-  if (rest === 0) return `${name}はバースト: ${OUT_LABELS[turn.rules.out]}ではこの的で上がれません。`;
-  return `${name}はバースト: 残り${rest}になり上がれません。`;
 }
 
 /** 受け付けたら true */
 function addDart(seg) {
   if (!turn || turn.busy) return false;
+  // 残り点数を隠すときは、バーストや上がりの後も受け付けて何も知らせない
+  if (turn.hideRest) {
+    if (turn.route.length >= turn.darts) {
+      update(`${turn.darts}本を入力しました。「戻す」で直すか「評価する」を押してください。`);
+      return false;
+    }
+    turn.route.push(seg);
+    update(`${turn.route.length}投目 ${longName(seg, turn.rules)}。`);
+    return true;
+  }
   if (turn.finished) {
     update('上がりまで入力済みです。「評価する」か「戻す」を押してください。');
     return false;
@@ -236,7 +240,9 @@ function addDart(seg) {
   }
   const result = applyDart(remaining(), seg, turn.rules);
   if (result.status === 'bust') {
-    update(bustReason(seg));
+    update(bustText(remaining(), seg, turn.rules, {
+      segName: (s) => shortName(s, turn.rules), outName: OUT_LABELS[turn.rules.out],
+    }));
     return false;
   }
   turn.route.push(seg);
@@ -254,7 +260,7 @@ function undo() {
   turn.route.pop();
   turn.afters.pop();
   turn.finished = false;
-  update(`1投戻しました。残り${remaining()}。`);
+  update(turn.hideRest ? '1投戻しました。' : `1投戻しました。残り${remaining()}。`);
   if ($('undo').disabled) $('question-title').focus({ preventScroll: true });
 }
 
@@ -266,7 +272,11 @@ function showHint() {
 }
 
 async function finishTurn(pass) {
-  if (turn.busy || (!pass && !turn.finished)) return;
+  if (turn.busy || (!pass && !turn.hideRest && !turn.finished)) return;
+  if (!pass && !turn.route.length) {
+    update('ダーツを入力してから「評価する」を押してください。');
+    return;
+  }
   const current = turn;
   const mine = ++ticket;
   current.busy = true;
@@ -274,15 +284,18 @@ async function finishTurn(pass) {
   await nextPaint();
   if (mine !== ticket) return;
   try {
-    const { evaluator, rules, flight, score, darts, route } = current;
-    if (!pass && !validateRoute(score, route, rules, darts).ok) throw new Error('invalid route');
+    const { evaluator, rules, flight, score, darts, route, hideRest } = current;
+    const failed = !pass && !validateRoute(score, route, rules, darts).ok;
+    if (failed && !hideRest) throw new Error('invalid route');
     const best = evaluator.bestRoutes(score, { darts, limit: 3 });
     const record = {
       t: Date.now(), score, darts, out: rules.out, bull: rules.bull, flight,
       route: [], percent: null, pass, hint: Boolean(current.hint),
     };
     let evaluation = null;
-    if (!pass) {
+    if (failed) {
+      Object.assign(record, { route: route.slice(), percent: 0 });
+    } else if (!pass) {
       evaluation = evaluator.evaluate(score, route, { darts });
       if (!evaluation.ok) throw new Error(`evaluate failed: ${evaluation.reason}`);
       Object.assign(record, { route: evaluation.route, percent: evaluation.percent });
@@ -295,7 +308,8 @@ async function finishTurn(pass) {
     renderEvaluation($('screen-evaluation'), {
       record: { ...record, evaluation }, best, rules, flight, saveFailed: !current.saved,
       comparison: compareBest(evaluator, {
-        score, darts, rules, best, route: record.route, storedPercent: record.percent,
+        // 失敗はパスと同じく 2 番手と比べる
+        score, darts, rules, best, route: failed ? [] : record.route, storedPercent: failed ? null : record.percent,
       }),
       actions: [
         last ? { label: '履歴に戻る', onClick: back } : { label: '次の問題', onClick: next },
@@ -370,7 +384,8 @@ function openDetail(record) {
   const back = () => showHistory({ restore: true });
   withEvaluator(rules, flight, (evaluator) => {
     let evaluation = null;
-    if (!pass) {
+    const failed = !pass && !validateRoute(score, route, rules, darts).ok;
+    if (!pass && !failed) {
       evaluation = evaluator.evaluate(score, route, { darts });
       if (!evaluation.ok) throw new Error(`evaluate failed: ${evaluation.reason}`);
       // 見出しと解説は保存時の値に合わせる
@@ -381,7 +396,7 @@ function openDetail(record) {
       record: { ...record, evaluation },
       best,
       comparison: compareBest(evaluator, {
-        score, darts, rules, best, route: pass ? [] : route, storedPercent: pass ? null : percent,
+        score, darts, rules, best, route: evaluation ? route : [], storedPercent: evaluation ? percent : null,
       }),
       rules, flight,
       context: `${timeLabel(record.t)}・${OUT_LABELS[rules.out]}`,
