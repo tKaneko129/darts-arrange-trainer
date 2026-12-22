@@ -1,0 +1,86 @@
+# 設計
+
+## 構成方針
+
+- 素の HTML / CSS / JavaScript (ES Modules)。フレームワーク・ビルド・実行時依存なし
+- GitHub Pages で静的配信。サブパス配信のため、URL はすべて相対パス
+- DB・サーバー・外部通信なし。外部フォントや CDN も使わない
+- `js/engine/` は DOM に触れない純粋な計算。`js/ui/` だけが DOM を扱う。依存は ui → engine の一方向
+
+```
+index.html
+css/style.css
+js/engine/  board.js rules.js accuracy.js evaluate.js comments.js quiz.js index.js
+js/ui/      main.js state.js board-view.js keypad-view.js screens.js
+tests/      run.js  *.test.js
+doc/
+```
+
+`js/ui/` の分割は目安。engine の公開 API は次のとおりで、UI は `js/engine/index.js` だけを import する。
+
+## 型
+
+- **セグメント**: 文字列。`S1`〜`S20`, `D1`〜`D20`, `T1`〜`T20`, `SB`, `DB`, `MISS`
+- **Route**: 狙うセグメントの配列。`MISS` は含まない
+- **Rules**: `{ out: 'open'|'master'|'double', bull: 'fat'|'separate' }`
+
+## engine 公開 API
+
+```js
+// board.js
+BOARD_ORDER            // 20 から時計回りの数字 20 個
+DIM                    // { db, sb, tripleIn, tripleOut, doubleIn, doubleOut } mm
+aimPoint(seg, rules)   // { x, y } mm。原点=中心、x 右、y 下(SVG と同じ)
+segmentAt(x, y)        // 座標 → セグメント
+
+// rules.js
+scoreOf(seg, rules)                 // 点数
+canFinishWith(seg, rules)           // その的で上がれるルールか
+applyDart(remaining, seg, rules)    // { status:'finish'|'continue'|'bust', remaining }  bust の remaining は投げる前の値
+listTargets(rules)                  // 狙える全セグメント(62 個)
+validateRoute(score, route, rules, darts = 3)
+  // { ok, reason: null|'bust'|'incomplete'|'too_many', remainings:number[] }
+
+// accuracy.js
+SKILLS                 // { beginner:{label:'初級',sigma}, intermediate, advanced }
+buildHitTable(rules, { sigma })     // { sigma, rows: { [target]: { [seg]: probability } } }
+
+// evaluate.js
+createEvaluator(rules, hitTable)    // 内部でメモ化したオブジェクトを返す
+  .canFinish(score, darts = 3)      // 理論上上がれるか
+  .bestRoutes(score, { darts = 3, limit = 3 })  // [{ route, percent, finishProb }] 良い順
+  .evaluate(score, route, { darts = 3 })        // Evaluation
+grade(percent)         // { rank:'S'|'A'|'B'|'C'|'D', label }
+
+// comments.js
+buildComments(evaluation)           // 日本語の短い解説 string[](1〜3 件)
+
+// quiz.js
+RANGES                 // [{ id, label, min, max }]
+createQuiz({ evaluator, range, count, darts = 3, rng = Math.random })
+  // [{ score, darts }]  範囲の点数が足りる限り重複なし。足りなければ一巡後に繰り返す
+```
+
+```js
+// Evaluation
+{
+  ok, reason,              // ok=false のときは以下なし
+  score, route, darts, percent, grade,
+  finishProb, straightProb, followRate,
+  steps: [{ seg, before, after, hitProb,
+            misses: [{ seg, prob, status, remaining, canFinish }] }],
+  best: { route, percent, finishProb },
+  bullAsOne                // true なら SB/DB を「BULL」と表記する
+}
+```
+
+`fat` のとき SB と DB は同点。UI では `fat` かつダブルアウト以外なら「BULL」1 つにまとめて `DB` として扱う。
+`bestRoutes` は `fat` なら常に SB を候補に含めず(狙いも結果も DB と重複するため)、`evaluate` は SB と DB の着弾をどちらも命中とみなす。
+ダブルアウトでも、上がりではない投での SB/DB の着弾は同点なので命中とみなす。
+
+`darts` を全 API が受け取るのは、残り本数が変わる出題([roadmap.md](roadmap.md))に備えるため。
+
+## テスト
+
+`tests/run.js` は Node.js と macOS 標準の `jsc` の両方で動く ES Module。テスト用ライブラリは使わない。
+CI は Node.js でテストし、成功したときだけ Pages へ公開する。

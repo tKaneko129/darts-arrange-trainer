@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#1d2a26">
+  <title>アレンジラボ - ダーツ01の上がりルート練習</title>
+  <meta name="description" content="ダーツ01の残り点数から上がりまでのルートを入力し、狙いやすさと盤の並びから良さを%で評価する練習アプリ。">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="css/style.css">
+  <script type="module" src="js/ui/main.js"></script>
+</head>
+<body>
+  <noscript><p class="page">このアプリを使うには JavaScript を有効にしてください。</p></noscript>
+  <main>
+    <section id="screen-setup" class="page" aria-labelledby="setup-title">
+      <h1 id="setup-title" tabindex="-1">アレンジラボ</h1>
+      <p class="lead">残り点数からの上がりルートを入力すると、良さを%で評価します。</p>
+      <form id="setup-form">
+        <fieldset class="field">
+          <legend>上がり方</legend>
+          <div class="seg">
+            <label><input type="radio" name="out" value="open"><span>オープン</span></label>
+            <label><input type="radio" name="out" value="master"><span>マスター</span></label>
+            <label><input type="radio" name="out" value="double"><span>ダブル</span></label>
+          </div>
+        </fieldset>
+        <fieldset class="field">
+          <legend>ブル</legend>
+          <div class="seg">
+            <label><input type="radio" name="bull" value="fat"><span>50/50</span></label>
+            <label><input type="radio" name="bull" value="separate"><span>25・50</span></label>
+          </div>
+        </fieldset>
+        <fieldset class="field">
+          <legend>出題範囲</legend>
+          <div class="seg seg-wrap" id="range-options"></div>
+        </fieldset>
+        <fieldset class="field">
+          <legend>想定レベル</legend>
+          <div class="seg" id="skill-options"></div>
+        </fieldset>
+        <fieldset class="field">
+          <legend>問題数</legend>
+          <div class="seg">
+            <label><input type="radio" name="count" value="5"><span>5問</span></label>
+            <label><input type="radio" name="count" value="10"><span>10問</span></label>
+            <label><input type="radio" name="count" value="20"><span>20問</span></label>
+          </div>
+        </fieldset>
+        <button type="submit" class="btn btn-primary btn-block" id="start">練習を始める</button>
+        <p class="message" id="setup-message" role="status"></p>
+      </form>
+      <details class="help">
+        <summary>表記・ルール・%の出し方</summary>
+        <h2>表記</h2>
+        <p>S はシングル、D はダブル、T はトリプル。T20 はトリプル20(60点)。BULL はブル、25・50 のときは外側が SB、中心が DB。</p>
+        <h2>上がり方</h2>
+        <ul>
+          <li>オープン: どこで 0 にしても上がり</li>
+          <li>マスター: ダブル・トリプル・ブルで 0 にすると上がり</li>
+          <li>ダブル: ダブルか DB で 0 にすると上がり(SB は不可)</li>
+        </ul>
+        <p>点を超える、上がれない形で 0 になる、マスター・ダブルで残り 1 になるとバーストです。</p>
+        <h2>%の出し方</h2>
+        <p>着弾が狙いの周りにばらつくと仮定し、上がりやすさ(外した後の立て直しや残し目も含む)と、ルートどおりに入る確率を合わせて計算します。同じ点数で一番良いルートを 100% とした比です。想定レベルを変えると結果も変わります。個人の癖や得意な数字は反映しない推定値です。</p>
+      </details>
+    </section>
+
+    <section id="screen-question" aria-labelledby="question-title" hidden>
+      <div class="q-bar">
+        <p id="progress"></p>
+        <button type="button" class="btn btn-quiet" id="quit">やめる</button>
+      </div>
+      <div class="q-head">
+        <h1 id="question-title" tabindex="-1"><span class="score-label">残り</span><span class="score" id="score"></span><span class="visually-hidden">点</span></h1>
+        <fieldset class="mode">
+          <legend class="visually-hidden">入力方法</legend>
+          <div class="seg">
+            <label><input type="radio" name="input" value="board"><span>盤面</span></label>
+            <label><input type="radio" name="input" value="keypad"><span>キーパッド</span></label>
+          </div>
+        </fieldset>
+      </div>
+      <ol class="slots" id="slots" aria-label="入力したルート"></ol>
+      <div class="q-input">
+        <div id="board" class="board-wrap"></div>
+        <div id="keypad" class="keypad" hidden></div>
+      </div>
+      <p class="message q-message" id="q-message" aria-live="polite"></p>
+      <div class="q-actions">
+        <button type="button" class="btn" id="undo">戻す</button>
+        <button type="button" class="btn" id="hint">ヒント</button>
+        <button type="button" class="btn" id="pass">パス</button>
+        <button type="button" class="btn btn-primary" id="submit">評価する</button>
+      </div>
+    </section>
+
+    <section id="screen-evaluation" class="page" aria-labelledby="eval-title" hidden></section>
+    <section id="screen-result" class="page" aria-labelledby="result-title" hidden></section>
+  </main>
+</body>
+</html>

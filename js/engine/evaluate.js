@@ -1,0 +1,307 @@
+/** ルートの価値計算と評価 %。仕様は doc/evaluation.md。 */
+import { applyDart, listTargets, validateRoute } from './rules.js';
+
+const LEAVE_WEIGHT = 0.25;
+const ROUTE_WEIGHT = 0.2; // J = U * straightProb ^ ROUTE_WEIGHT
+const MAX_TURN_SCORE = 180;
+const TURN_DARTS = 3;
+
+/**
+ * 評価 % の段階。
+ * @param {number} percent
+ * @returns {{rank:'S'|'A'|'B'|'C'|'D', label:string}}
+ */
+export function grade(percent) {
+  if (percent >= 90) return { rank: 'S', label: '文句なし' };
+  if (percent >= 80) return { rank: 'A', label: '良いルート' };
+  if (percent >= 60) return { rank: 'B', label: '悪くない' };
+  if (percent >= 40) return { rank: 'C', label: '改善の余地あり' };
+  return { rank: 'D', label: '遠回り' };
+}
+
+/**
+ * ルール・確率表ごとの評価器を作る。計算結果は内部でメモ化する。
+ * @param {{out:string, bull:string}} rules
+ * @param {{rows:Object<string,Object<string,number>>}} hitTable
+ */
+export function createEvaluator(rules, hitTable) {
+  const targets = listTargets(rules);
+  const segments = [...targets, 'MISS'];
+  const segIndex = new Map(segments.map((seg, i) => [seg, i]));
+  const rows = targets.map((target) => Float64Array.from(segments, (seg) => hitTable.rows[target][seg] || 0));
+  const fatBull = rules.bull === 'fat';
+  const isBull = (seg) => seg === 'SB' || seg === 'DB';
+  // fat では SB は DB と同じ狙いになるので、候補に入れると同じルートが重複する
+  const candidates = targets.map((_, i) => i).filter((i) => !(fatBull && targets[i] === 'SB'));
+
+  const outcomeCache = [];
+  function outcomesAt(remaining) {
+    let list = outcomeCache[remaining];
+    if (!list) list = outcomeCache[remaining] = segments.map((seg) => applyDart(remaining, seg, rules));
+    return list;
+  }
+
+  // 狙いどおりとみなす着弾か。fat の SB/DB は結果が同じなら命中扱い
+  function isHit(outcomes, t, s) {
+    if (s === t) return true;
+    if (!fatBull || !isBull(targets[t]) || !isBull(segments[s])) return false;
+    return outcomes[s].status === outcomes[t].status && outcomes[s].remaining === outcomes[t].remaining;
+  }
+
+  const reachCache = new Map();
+  function reachable(k, r) {
+    if (k <= 0) return false;
+    const key = r * 16 + k;
+    let result = reachCache.get(key);
+    if (result === undefined) {
+      const outcomes = outcomesAt(r);
+      result = outcomes.some((o) => o.status === 'finish')
+        || (k > 1 && outcomes.some((o) => o.status === 'continue' && o.remaining < r && reachable(k - 1, o.remaining)));
+      reachCache.set(key, result);
+    }
+    return result;
+  }
+
+  // 各着弾の後の価値。next(残り) は続行時の価値
+  function valuesAfter(r, next, bustValue) {
+    const outcomes = outcomesAt(r);
+    const values = new Float64Array(segments.length);
+    for (let s = 0; s < segments.length; s++) {
+      const o = outcomes[s];
+      values[s] = o.status === 'finish' ? 1 : o.status === 'bust' ? bustValue : next(o.remaining);
+    }
+    return values;
+  }
+
+  function bestExpectation(values) {
+    let best = 0;
+    for (const t of candidates) {
+      const row = rows[t];
+      let sum = 0;
+      for (let s = 0; s < values.length; s++) sum += row[s] * values[s];
+      if (sum > best) best = sum;
+    }
+    return best;
+  }
+
+  // 立て直しの価値を持つモデル。end(残り) はターン終了時、bust はバースト時の価値
+  function createModel(end, bust) {
+    const memo = new Map();
+    const afterMemo = new Map();
+    const value = (k, r) => {
+      if (k === 0) return end(r);
+      const key = r * 16 + k;
+      let result = memo.get(key);
+      if (result === undefined) {
+        result = bestExpectation(after(k, r));
+        memo.set(key, result);
+      }
+      return result;
+    };
+    // k 本持って r に向かって投げた 1 投の、着弾ごとの価値
+    const after = (k, r) => {
+      const key = r * 16 + k;
+      let values = afterMemo.get(key);
+      if (!values) {
+        values = valuesAfter(r, (next) => value(k - 1, next), bust);
+        afterMemo.set(key, values);
+      }
+      return values;
+    };
+    return { after };
+  }
+
+  // V: このターンで上がる確率だけを見るモデル。finishProb と残し目に使う
+  const finishModel = createModel(() => 0, 0);
+  const vMemo = new Map();
+  function leaveValue(r) {
+    if (r > MAX_TURN_SCORE) return 0;
+    let v = vMemo.get(r);
+    if (v === undefined) {
+      v = bestExpectation(finishModel.after(TURN_DARTS, r));
+      vMemo.set(r, v);
+    }
+    return LEAVE_WEIGHT * v;
+  }
+
+  // W はバースト時の価値がターン開始点に依存するため s0 ごとに持つ
+  const turnModels = new Map();
+  function turnModel(s0) {
+    let model = turnModels.get(s0);
+    if (!model) {
+      model = createModel(leaveValue, leaveValue(s0));
+      turnModels.set(s0, model);
+    }
+    return model;
+  }
+
+  // 1 投分を「命中時の確率」と「外れた分の期待値」に分ける
+  function split(model, k, r, t) {
+    const outcomes = outcomesAt(r);
+    const values = model.after(k, r);
+    const row = rows[t];
+    let hit = 0;
+    let missValue = 0;
+    for (let s = 0; s < segments.length; s++) {
+      if (isHit(outcomes, t, s)) hit += row[s];
+      else missValue += row[s] * values[s];
+    }
+    return { hit, missValue };
+  }
+
+  // ルートの U (期待値) と全投命中の確率
+  function routeStats(model, score, route, darts) {
+    let r = score;
+    let reach = 1;
+    let total = 0;
+    route.forEach((seg, i) => {
+      const { hit, missValue } = split(model, darts - i, r, segIndex.get(seg));
+      total += reach * missValue;
+      reach *= hit;
+      r = outcomesAt(r)[segIndex.get(seg)].remaining;
+    });
+    return { u: total + reach, straight: reach }; // 全投命中なら上がり
+  }
+
+  const scoreJ = (u, straight) => u * straight ** ROUTE_WEIGHT;
+
+  // J は投ごとの値から単調に合成できないので、全ルートを列挙して上位を残す
+  function topRoutes(score, darts, limit) {
+    const model = turnModel(score);
+    const splitMemo = new Map();
+    const splitAt = (k, r, t) => {
+      const key = (r * 16 + k) * 64 + t;
+      let value = splitMemo.get(key);
+      if (!value) splitMemo.set(key, (value = split(model, k, r, t)));
+      return value;
+    };
+    const list = [];
+    const route = [];
+    // base: ここまでで外れた分の期待値、reach: ここまで全部命中する確率
+    const visit = (k, r, base, reach) => {
+      const outcomes = outcomesAt(r);
+      for (const t of candidates) {
+        const o = outcomes[t];
+        const finishes = o.status === 'finish';
+        if (!finishes && !(o.status === 'continue' && reachable(k - 1, o.remaining))) continue;
+        const { hit, missValue } = splitAt(k, r, t);
+        const total = base + reach * missValue;
+        const straight = reach * hit;
+        route.push(targets[t]);
+        if (finishes) insert(list, scoreJ(total + straight, straight), route, limit);
+        else visit(k - 1, o.remaining, total, straight);
+        route.pop();
+      }
+    };
+    visit(darts, score, 0, 1);
+    return list;
+  }
+
+  // 良い順。同値なら短いルートを先にする
+  function insert(list, j, route, limit) {
+    let i = list.length;
+    while (i > 0) {
+      const other = list[i - 1];
+      const diff = j - other.j;
+      if (diff > 1e-12 || (diff > -1e-12 && route.length < other.route.length)) i--;
+      else break;
+    }
+    if (i >= limit) return;
+    list.splice(i, 0, { j, route: route.slice() });
+    if (list.length > limit) list.pop();
+  }
+
+  const bestCache = new Map();
+  function ranked(score, darts, limit) {
+    const key = `${score}:${darts}:${limit}`;
+    let list = bestCache.get(key);
+    if (!list) {
+      list = reachable(darts, score) ? topRoutes(score, darts, limit) : [];
+      bestCache.set(key, list);
+    }
+    return list;
+  }
+
+  const toPercent = (j, max) => (max > 0 ? Math.min(100, Math.round((100 * j) / max)) : 0);
+
+  function summarize(score, darts, item, max) {
+    return {
+      route: item.route.slice(),
+      percent: toPercent(item.j, max),
+      finishProb: clamp(routeStats(finishModel, score, item.route, darts).u),
+    };
+  }
+
+  const clamp = (p) => Math.min(1, Math.max(0, p));
+
+  function canFinish(score, darts = 3) {
+    return Number.isInteger(score) && score > 0 && score <= 60 * darts && reachable(darts, score);
+  }
+
+  function bestRoutes(score, { darts = 3, limit = 3 } = {}) {
+    if (!canFinish(score, darts) || limit < 1) return [];
+    const list = ranked(score, darts, limit);
+    return list.map((item) => summarize(score, darts, item, list[0].j));
+  }
+
+  function evaluate(score, route, { darts = 3 } = {}) {
+    const check = validateRoute(score, route, rules, darts);
+    if (!check.ok) return { ok: false, reason: check.reason };
+
+    const top = ranked(score, darts, 1)[0];
+    const { u, straight } = routeStats(turnModel(score), score, route, darts);
+    // fat の SB を含むルートは候補外でも DB と同値なので、最大値は top で足りる
+    const percent = toPercent(scoreJ(u, straight), top.j);
+
+    let r = score;
+    let reach = 1;
+    let missTotal = 0;
+    let missFollow = 0;
+    const steps = route.map((seg, i) => {
+      const t = segIndex.get(seg);
+      const outcomes = outcomesAt(r);
+      const left = darts - i - 1;
+      let hitProb = 0;
+      const misses = [];
+      for (let s = 0; s < segments.length; s++) {
+        const prob = rows[t][s];
+        if (isHit(outcomes, t, s)) {
+          hitProb += prob;
+          continue;
+        }
+        const o = outcomes[s];
+        const possible = o.status === 'finish' || (o.status === 'continue' && reachable(left, o.remaining));
+        if (left > 0) {
+          missTotal += reach * prob;
+          if (possible) missFollow += reach * prob;
+        }
+        misses.push({ seg: segments[s], prob, status: o.status, remaining: o.remaining, canFinish: possible });
+      }
+      misses.sort((a, b) => b.prob - a.prob);
+      const step = { seg, before: r, after: outcomes[t].remaining, hitProb: clamp(hitProb), misses: misses.slice(0, 3) };
+      reach *= hitProb;
+      r = step.after;
+      return step;
+    });
+
+    const evaluation = {
+      ok: true,
+      reason: null,
+      score,
+      route: route.slice(),
+      darts,
+      percent,
+      grade: grade(percent),
+      finishProb: clamp(routeStats(finishModel, score, route, darts).u),
+      straightProb: clamp(reach),
+      followRate: missTotal > 1e-12 ? clamp(missFollow / missTotal) : null,
+      steps,
+      best: summarize(score, darts, top, top.j),
+    };
+    // 解説で DB を「BULL」と表記するかどうか (UI の表記と合わせる)
+    evaluation.bullAsOne = fatBull && rules.out !== 'double';
+    return evaluation;
+  }
+
+  return { canFinish, bestRoutes, evaluate };
+}

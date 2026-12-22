@@ -1,0 +1,55 @@
+# アレンジラボ
+
+ダーツの 01 ゲームで、残り点数から上がりまでのルート(アレンジ)を練習する、スマホ向けの Web アプリ。
+入力したルートを正解・不正解ではなく、盤の並びと狙いやすさを加味した 0〜100% で評価する。
+
+URL: https://tkaneko129.github.io/darts-arrange-trainer/
+
+## 主な機能
+
+- オープンアウト / マスターアウト / ダブルアウト、ブル 50/50 ・ 25/50 の切り替え
+- 出題範囲、想定レベル(初級・中級・上級)、問題数の設定
+- 盤面タップまたはキーパッドでのルート入力
+- ルートの評価 %、内訳、1 投ごとの解説、おすすめルートの表示
+- ヒント、パス、結果一覧、低評価問題の復習
+
+## 評価の % について
+
+% は、着弾のばらつきを仮定した確率モデルによる推定値であり、実測データではない。
+個人の癖や得意ナンバーは反映しない。仕組みと限界は [doc/evaluation.md](doc/evaluation.md) を参照。
+
+## ローカルで動かす
+
+リポジトリのルートで実行する。
+
+```sh
+python3 -m http.server 8765 --bind 127.0.0.1
+```
+
+ブラウザで http://127.0.0.1:8765/ を開く。
+ES Modules を使っているため、`index.html` を直接開く(`file://`)と動かない。
+
+## テスト
+
+Node.js がある場合:
+
+```sh
+npm test
+```
+
+macOS で Node.js がない場合:
+
+```sh
+/System/Library/Frameworks/JavaScriptCore.framework/Versions/Current/Helpers/jsc -m tests/run.js
+```
+
+## 公開
+
+`main` への push で GitHub Actions がテストを実行し、成功した場合に GitHub Pages へ公開する。
+
+## ドキュメント
+
+- [doc/spec.md](doc/spec.md) … 機能仕様
+- [doc/evaluation.md](doc/evaluation.md) … ルート評価の仕様
+- [doc/architecture.md](doc/architecture.md) … 設計
+- [doc/roadmap.md](doc/roadmap.md) … 今後の構想(未実装)
