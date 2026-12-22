@@ -81,7 +81,7 @@ export function clearHistory(storage) {
 const mean = (records) =>
   (records.length ? Math.round(records.reduce((sum, r) => sum + r.percent, 0) / records.length) : null);
 
-/** パスは回答数に含め、平均からは除く。直近はパス以外の 20 問 */
+/** pass と hint は過去の履歴にだけある。パスは回答数に含め、平均からは除く。直近はパス以外の 20 問 */
 export function summarize(records) {
   const scored = records.filter((r) => !r.pass);
   return {

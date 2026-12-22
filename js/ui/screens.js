@@ -65,7 +65,7 @@ function spreadSection(title, route, rules, flight) {
   ];
 }
 
-// 1 番のおすすめと、その理由、狙う位置。パスと失敗で使う
+// 1 番のおすすめと、その理由、狙う位置。失敗と、過去の履歴のパスで使う
 function bestOnlySections(best, comparison, rules, flight) {
   return [
     el('h2', {}, 'おすすめルート'),
@@ -255,7 +255,7 @@ export function renderHistory(section, { records, summary, reviewCount, shown, o
       stat('回答数', String(summary.total)),
       stat('全体の平均', percent(summary.average)),
       stat('直近20問の平均', percent(summary.recentAverage))),
-    el('p', { class: 'note' }, '平均はパスを除きます。'),
+    summary.total > summary.scored ? el('p', { class: 'note' }, '平均はパスを除きます。') : '',
     el('div', { class: 'screen-actions' },
       reviewCount
         ? el('button', { type: 'button', class: 'btn btn-primary', onclick: onReview }, `復習する (${reviewCount}問)`)

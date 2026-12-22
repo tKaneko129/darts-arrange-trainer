@@ -3,7 +3,6 @@ import { el, isSingleBull, longName } from './state.js';
 
 export function createKeypad(container, rules, onPick) {
   let multiplier = 'S';
-  let hintSeg = null;
 
   const numbers = Array.from({ length: 20 }, (_, i) => {
     const number = i + 1;
@@ -12,11 +11,8 @@ export function createKeypad(container, rules, onPick) {
 
   function refresh() {
     numbers.forEach((button, i) => {
-      const seg = `${multiplier}${i + 1}`;
-      button.setAttribute('aria-label', longName(seg, rules));
-      button.classList.toggle('is-hint', seg === hintSeg);
+      button.setAttribute('aria-label', longName(`${multiplier}${i + 1}`, rules));
     });
-    for (const button of bulls) button.classList.toggle('is-hint', button.dataset.seg === hintSeg);
   }
 
   const choice = (value, label) => {
@@ -27,7 +23,7 @@ export function createKeypad(container, rules, onPick) {
   };
 
   const bulls = (isSingleBull(rules) ? [['DB', 'BULL']] : [['SB', 'SB'], ['DB', 'DB']]).map(([seg, text]) =>
-    el('button', { type: 'button', class: 'btn', 'data-seg': seg, 'aria-label': longName(seg, rules), onclick: () => onPick(seg) }, text));
+    el('button', { type: 'button', class: 'btn', 'aria-label': longName(seg, rules), onclick: () => onPick(seg) }, text));
 
   container.replaceChildren(
     el('div', { class: 'keypad-top' },
@@ -38,11 +34,4 @@ export function createKeypad(container, rules, onPick) {
     el('div', { class: 'keypad-grid' }, ...numbers),
   );
   refresh();
-
-  return {
-    showHint(seg) {
-      hintSeg = seg;
-      refresh();
-    },
-  };
 }

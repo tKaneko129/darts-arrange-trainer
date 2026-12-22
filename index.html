@@ -17,20 +17,29 @@
       <h1 id="home-title" tabindex="-1">アレンジラボ</h1>
       <p class="lead">残り点数からの上がりルートを入力すると、良さを%で評価します。</p>
       <form id="setup-form">
-        <fieldset class="field">
-          <legend>上がり方</legend>
-          <div class="seg">
-            <label><input type="radio" name="out" value="open"><span>オープン</span></label>
-            <label><input type="radio" name="out" value="master"><span>マスター</span></label>
-            <label><input type="radio" name="out" value="double"><span>ダブル</span></label>
-          </div>
-        </fieldset>
-        <div class="field-row">
+        <div class="field-row field-row-rules">
+          <fieldset class="field">
+            <legend>上がり方</legend>
+            <div class="seg">
+              <label><input type="radio" name="out" value="open"><span>オープン</span></label>
+              <label><input type="radio" name="out" value="master"><span>マスター</span></label>
+              <label><input type="radio" name="out" value="double"><span>ダブル</span></label>
+            </div>
+          </fieldset>
           <fieldset class="field">
             <legend>ブル</legend>
             <div class="seg">
               <label><input type="radio" name="bull" value="fat"><span>50/50</span></label>
               <label><input type="radio" name="bull" value="separate"><span>25/50</span></label>
+            </div>
+          </fieldset>
+        </div>
+        <div class="field-row">
+          <fieldset class="field">
+            <legend>入力方法</legend>
+            <div class="seg">
+              <label><input type="radio" name="input" value="board"><span>盤面</span></label>
+              <label><input type="radio" name="input" value="keypad"><span>キーパッド</span></label>
             </div>
           </fieldset>
           <fieldset class="field">
@@ -71,7 +80,7 @@
         <h2>%の出し方</h2>
         <p>着弾が狙いの周りにばらつくと仮定し、上がりやすさ(外した後の立て直しや残し目も含む)と、ルートどおりに入る確率を合わせて計算します。最後の1投が外れて上がれなかったときに、次のターンが楽な数字が残るかも反映します。同じ点数で一番良いルートを 100% とした比です。個人の癖や得意な数字は反映しない推定値です。</p>
         <h2>フライト</h2>
-        <p>フライトは、%とおすすめルート(ヒントや解説を含む)の前提になる狙いのばらつきを決めます。出題される問題は変わりません。</p>
+        <p>フライトは、%とおすすめルート(解説を含む)の前提になる狙いのばらつきを決めます。出題される問題は変わりません。</p>
         <p>レーティング・01スタッツ・ブル率の値は、ダーツライブが公開している平均値を参考にした目安で、公式のものではありません。</p>
       </details>
     </section>
@@ -79,13 +88,6 @@
     <section id="screen-question" aria-labelledby="question-title" hidden>
       <div class="q-bar">
         <p id="progress"></p>
-        <fieldset class="mode">
-          <legend class="visually-hidden">入力方法</legend>
-          <div class="seg">
-            <label><input type="radio" name="input" value="board"><span>盤面</span></label>
-            <label><input type="radio" name="input" value="keypad"><span>キーパッド</span></label>
-          </div>
-        </fieldset>
         <button type="button" class="btn btn-quiet" id="quit">やめる</button>
       </div>
       <div class="q-head">
@@ -99,8 +101,6 @@
       <p class="message q-message" id="q-message" aria-live="polite"></p>
       <div class="q-actions">
         <button type="button" class="btn" id="undo">戻す</button>
-        <button type="button" class="btn" id="hint">ヒント</button>
-        <button type="button" class="btn" id="pass">パス</button>
         <button type="button" class="btn btn-primary" id="submit">評価する</button>
       </div>
     </section>
