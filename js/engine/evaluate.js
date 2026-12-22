@@ -1,4 +1,5 @@
 /** ルートの価値計算と評価 %。仕様は doc/evaluation.md。 */
+import { aimPoint } from './board.js';
 import { applyDart, listTargets, validateRoute } from './rules.js';
 
 const LEAVE_WEIGHT = 0.25;
@@ -7,6 +8,9 @@ const ROUTE_WEIGHT = 0.2;
 const LEAVE_SCORE_WEIGHT = 0.4;
 const MAX_TURN_SCORE = 180;
 const TURN_DARTS = 3;
+// 各投に示す外れ方の数。これと同率とみなす確率差
+const MISS_LIMIT = 3;
+const TIE_EPSILON = 1e-6;
 
 /**
  * 評価 % の段階。
@@ -299,6 +303,43 @@ export function createEvaluator(rules, hitTable) {
 
   const clamp = (p) => Math.min(1, Math.max(0, p));
 
+  // 中心狙いは 20 個のシングルに同じ確率で外れるので 1 件にまとめる
+  function groupSingles(misses) {
+    const singles = misses.filter((m) => m.seg[0] === 'S' && m.seg !== 'SB');
+    const totalProb = singles.reduce((sum, m) => sum + m.prob, 0);
+    const remainings = singles.map((m) => m.remaining);
+    let leaveCounts = null;
+    if (singles[0].leaveScore !== null) {
+      leaveCounts = { good: 0, normal: 0, bad: 0 };
+      const keys = { 良い: 'good', 普通: 'normal', 悪い: 'bad' };
+      for (const m of singles) leaveCounts[keys[leaveLabel(m.leaveScore)]]++;
+    }
+    const group = {
+      group: 'singles',
+      prob: totalProb / singles.length,
+      totalProb,
+      minRemaining: Math.min(...remainings),
+      maxRemaining: Math.max(...remainings),
+      finishable: singles.filter((m) => m.canFinish).length,
+      leaveCounts,
+    };
+    // トリプルなども 20 個が同率なので、一部だけを出さないよう省く。残すのは SB だけ
+    return [group, ...misses.filter((m) => m.seg === 'SB')];
+  }
+
+  // 起こりやすい順に上位を残す。3 番目と同率のものは一部だけにしない
+  function likelyMisses(misses, target) {
+    const aim = aimPoint(target, rules);
+    const centre = aim.x === 0 && aim.y === 0;
+    const weight = (m) => m.totalProb ?? m.prob;
+    const list = (centre ? groupSingles(misses) : misses).sort((a, b) => weight(b) - weight(a));
+    let count = Math.min(MISS_LIMIT, list.length);
+    if (!centre) {
+      while (count < list.length && weight(list[MISS_LIMIT - 1]) - weight(list[count]) < TIE_EPSILON) count++;
+    }
+    return list.slice(0, count);
+  }
+
   function canFinish(score, darts = 3) {
     return Number.isInteger(score) && score > 0 && score <= 60 * darts && reachable(darts, score);
   }
@@ -349,8 +390,9 @@ export function createEvaluator(rules, hitTable) {
           leaveScore: ends ? clamp(quality(o.status === 'bust' ? score : o.remaining)) : null,
         });
       }
-      misses.sort((a, b) => b.prob - a.prob);
-      const step = { seg, before: r, after: outcomes[t].remaining, hitProb: clamp(hitProb), misses: misses.slice(0, 3) };
+      const step = {
+        seg, before: r, after: outcomes[t].remaining, hitProb: clamp(hitProb), misses: likelyMisses(misses, seg),
+      };
       reach *= hitProb;
       r = step.after;
       return step;

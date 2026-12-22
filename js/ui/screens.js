@@ -5,7 +5,24 @@ import { OUT_LABELS, el, routeText, shortName } from './state.js';
 
 const leaveText = (value) => `${leaveLabel(value)} ${leavePoints(value)}`;
 
+// 中心狙いの S1〜S20 をまとめた外れ方
+function groupText(miss) {
+  const { leaveCounts, finishable, minRemaining, maxRemaining } = miss;
+  let after;
+  if (leaveCounts) {
+    after = [['良い', 'good'], ['普通', 'normal'], ['悪い', 'bad']]
+      .filter(([, key]) => leaveCounts[key] > 0)
+      // \u2060: 「普通8」のようなまとまりの途中で改行させない
+      .map(([label, key]) => `・${[...`${label}${leaveCounts[key]}`].join('\u2060')}`)
+      .join('');
+  } else if (finishable === 20) after = '・どれでもまだ上がれる';
+  else if (finishable === 0) after = '・このターンは上がれない';
+  else after = `・20個中${finishable}個でまだ上がれる`;
+  return `外れて S1〜S20 (各${pct(miss.prob)}) → 残り${minRemaining}〜${maxRemaining}${after}`;
+}
+
 function missText(miss, rules, score) {
+  if (miss.group) return groupText(miss);
   const name = shortName(miss.seg, rules);
   let after;
   if (miss.status === 'finish') after = '上がり';
@@ -92,7 +109,7 @@ export function renderEvaluation(section, { record, best, comparison, rules, fli
           el('div', { class: 'throw-head' },
             el('span', {}, `${i + 1}投目 ${shortName(step.seg, rules)} (${step.before} → ${step.after})`),
             el('span', {}, `命中 ${pct(step.hitProb)}`)),
-          el('ul', {}, ...step.misses.slice(0, 3).map((miss) => el('li', {}, missText(miss, rules, score))))))),
+          el('ul', {}, ...step.misses.map((miss) => el('li', {}, missText(miss, rules, score))))))),
       el('h2', {}, 'おすすめルート'),
       bestList(best, rules),
       ...reasonSection(comparison, rules),
