@@ -182,7 +182,6 @@ function ask() {
       : `${session.answered + 1}問目`;
     // 幅が狭いときは区切りの後ろで 2 行にする
     $('progress').replaceChildren(el('span', {}, `${where}・`), el('span', {}, outShort(rules.out)));
-    $('score').textContent = String(score);
     update(`残り${score}。${darts}本以内の上がりルートを入力してください。`);
     showMode();
     showScreen('question');
@@ -207,6 +206,11 @@ function update(message) {
       el('span', { class: 'slot-seg' }, filled ? shortName(seg, turn.rules) : '−'),
       el('span', { class: 'slot-rest' }, !filled ? `${i + 1}投目` : hideRest ? '' : done ? '上がり' : `残り${afters[i]}`));
   }));
+  // 大きな数字は今の残り。隠すときは問題の点数のままにする
+  const live = !hideRest && route.length > 0;
+  $('score').textContent = String(live ? remaining() : turn.score);
+  $('score-label').textContent = hideRest && route.length ? '問題' : '残り';
+  $('score-from').textContent = live ? `${turn.score}から` : '';
   board.show(route, hint);
   keypad.showHint(hint);
   $('undo').disabled = busy || !route.length;
