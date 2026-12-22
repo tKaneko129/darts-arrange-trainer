@@ -1,9 +1,9 @@
 import { test, assert, equal, seeded } from './harness.js';
-import { RANGES, createQuiz, buildHitTable, createEvaluator, SKILLS } from '../js/engine/index.js';
+import { RANGES, createQuiz, buildHitTable, createEvaluator, FLIGHTS } from '../js/engine/index.js';
 
 const rules = { out: 'double', bull: 'separate' };
 let ev;
-const evaluator = () => ev || (ev = createEvaluator(rules, buildHitTable(rules, SKILLS.intermediate)));
+const evaluator = () => ev || (ev = createEvaluator(rules, buildHitTable(rules, FLIGHTS.BB)));
 
 test('quiz stays in range, finishable, without repeats', () => {
   for (const range of RANGES) {

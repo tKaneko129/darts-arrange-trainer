@@ -1,16 +1,16 @@
 // 設定の読み書きと、表記の共通処理。
-import { RANGES, SKILLS } from '../engine/index.js';
+import { RANGES, FLIGHTS } from '../engine/index.js';
 
 const KEY = 'arrange-lab:settings:v1';
 
 const defaultRange = (RANGES.find((r) => r.min === 41) ?? RANGES[0]).id;
-const DEFAULTS = { out: 'open', bull: 'fat', range: defaultRange, skill: 'intermediate', input: 'board' };
+const DEFAULTS = { out: 'open', bull: 'fat', range: defaultRange, flight: 'BB', input: 'board' };
 
 const ALLOWED = {
   out: ['open', 'master', 'double'],
   bull: ['fat', 'separate'],
   range: RANGES.map((r) => r.id),
-  skill: Object.keys(SKILLS),
+  flight: Object.keys(FLIGHTS),
   input: ['board', 'keypad'],
 };
 

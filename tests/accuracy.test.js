@@ -1,5 +1,5 @@
-import { test, assert, close, seeded } from './harness.js';
-import { BOARD_ORDER, SKILLS, aimPoint, segmentAt, buildHitTable, createEvaluator } from '../js/engine/index.js';
+import { test, assert, equal, close, seeded } from './harness.js';
+import { BOARD_ORDER, FLIGHTS, aimPoint, segmentAt, buildHitTable, createEvaluator } from '../js/engine/index.js';
 
 const rules = { out: 'double', bull: 'separate' };
 
@@ -18,8 +18,25 @@ test('rows sum to 1 and are non-negative', () => {
   }
 });
 
+test('flights are ordered weakest first with the documented sigma', () => {
+  equal(Object.keys(FLIGHTS), ['C', 'CC', 'B', 'BB', 'A', 'AA', 'SA']);
+  const documented = [37.0, 24.9, 20.2, 17.3, 14.9, 12.5, 10.2];
+  Object.entries(FLIGHTS).forEach(([id, flight], i, all) => {
+    equal(flight.label, id);
+    close(flight.sigma, documented[i], 0.1, id);
+    if (i > 0) assert(flight.sigma < all[i - 1][1].sigma, id);
+  });
+});
+
+test('aiming at DB hits the bull at the flight bull rate', () => {
+  for (const [id, flight] of Object.entries(FLIGHTS)) {
+    const { DB } = buildHitTable(rules, flight).rows;
+    close(DB.SB + DB.DB, flight.bullRate, 0.002, id);
+  }
+});
+
 test('rows are rotation symmetric', () => {
-  const { rows } = buildHitTable(rules, SKILLS.intermediate);
+  const { rows } = buildHitTable(rules, FLIGHTS.BB);
   BOARD_ORDER.forEach((n, i) => {
     for (const ring of ['S', 'D', 'T']) {
       for (const other of ['S', 'D', 'T']) {
@@ -71,7 +88,7 @@ test('Monte Carlo agrees with hit table rows', () => {
 });
 
 test('Monte Carlo agrees with straightProb', () => {
-  const sigma = SKILLS.advanced.sigma;
+  const sigma = FLIGHTS.SA.sigma;
   const evaluator = createEvaluator(rules, buildHitTable(rules, { sigma }));
   const route = ['T20', 'D20'];
   const expected = evaluator.evaluate(100, route).straightProb;

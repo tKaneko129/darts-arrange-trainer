@@ -1,12 +1,12 @@
 import { test, assert, equal, close } from './harness.js';
-import { SKILLS, buildHitTable, createEvaluator, validateRoute, buildComments, grade, listTargets, scoreOf, canFinishWith, applyDart } from '../js/engine/index.js';
+import { FLIGHTS, buildHitTable, createEvaluator, validateRoute, buildComments, grade, listTargets, scoreOf, canFinishWith, applyDart } from '../js/engine/index.js';
 
 const cache = new Map();
-function evaluatorFor(out, bull, level = 'intermediate') {
+function evaluatorFor(out, bull, level = 'BB') {
   const key = `${out}:${bull}:${level}`;
   if (!cache.has(key)) {
     const rules = { out, bull };
-    cache.set(key, { rules, ev: createEvaluator(rules, buildHitTable(rules, SKILLS[level])) });
+    cache.set(key, { rules, ev: createEvaluator(rules, buildHitTable(rules, FLIGHTS[level])) });
   }
   return cache.get(key);
 }
@@ -86,7 +86,7 @@ test('search covers every route (brute force, 2 darts)', () => {
 
 // doc/evaluation.md 2-3 節を素直に書き直した参照実装
 function reference(rules, score) {
-  const { rows } = buildHitTable(rules, SKILLS.intermediate);
+  const { rows } = buildHitTable(rules, FLIGHTS.BB);
   const targets = listTargets(rules);
   const segs = [...targets, 'MISS'];
   const same = (r, t, s) => s === t || (rules.bull === 'fat' && ['SB', 'DB'].includes(t) && ['SB', 'DB'].includes(s)

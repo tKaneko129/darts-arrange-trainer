@@ -42,7 +42,8 @@ validateRoute(score, route, rules, darts = 3)
   // { ok, reason: null|'bust'|'incomplete'|'too_many', remainings:number[] }
 
 // accuracy.js
-SKILLS                 // { beginner:{label:'初級',sigma}, intermediate, advanced }
+FLIGHTS                // { C, CC, B, BB, A, AA, SA } 弱い順。各値は
+                       // { label, rating:[min,max], statsFrom, bullRate(0〜1), sigma }
 buildHitTable(rules, { sigma })     // { sigma, rows: { [target]: { [seg]: probability } } }
 
 // evaluate.js

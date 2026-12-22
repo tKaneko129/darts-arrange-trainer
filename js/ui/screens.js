@@ -1,5 +1,5 @@
 // 評価画面と履歴画面の組み立て。
-import { SKILLS, buildComments, grade } from '../engine/index.js';
+import { FLIGHTS, buildComments, grade } from '../engine/index.js';
 import { createSpreadBoard } from './board-view.js';
 import { OUT_LABELS, el, pct, routeText, shortName } from './state.js';
 
@@ -19,12 +19,12 @@ function bestList(best, rules) {
     el('li', {}, el('span', {}, routeText(item.route, rules)), el('span', {}, `${item.percent}%`))));
 }
 
-function spreadSection(title, route, rules, skill) {
-  const { sigma } = SKILLS[skill];
+function spreadSection(title, route, rules, flight) {
+  const { sigma } = FLIGHTS[flight];
   return [
     el('h2', {}, title),
     createSpreadBoard(route, rules, sigma, `実寸比の盤に示した狙う位置: ${routeText(route, rules)}`),
-    el('p', { class: 'caption' }, `実寸比の盤。円の中心が狙う位置、番号は投げる順、円の半径は想定のばらつき ${sigma}mm(円内に入るのは約4割)。`),
+    el('p', { class: 'caption' }, `実寸比の盤。円の中心が狙う位置、番号は投げる順、円の半径は想定のばらつき ${sigma.toFixed(1)}mm(円内に入るのは約4割)。`),
   ];
 }
 
@@ -33,7 +33,7 @@ function spreadSection(title, route, rules, skill) {
  * @param {object} options.record 表示する回答。evaluation は pass でないときだけ使う
  * @param {{label:string, onClick:()=>void}[]} options.actions 先頭が主ボタン
  */
-export function renderEvaluation(section, { record, best, rules, skill, actions, context, saveFailed }) {
+export function renderEvaluation(section, { record, best, rules, flight, actions, context, saveFailed }) {
   const { evaluation, pass, hint, score } = record;
   const kicker = [context, `残り ${score}`, hint && 'ヒントあり'].filter(Boolean).join('・');
   const parts = [el('p', { class: 'kicker' }, kicker)];
@@ -45,8 +45,8 @@ export function renderEvaluation(section, { record, best, rules, skill, actions,
       el('p', { class: 'note' }, 'この問題は平均に含めません。'),
       el('h2', {}, 'おすすめルート'),
       bestList(best, rules),
-      el('p', { class: 'note' }, `想定レベル ${SKILLS[skill].label} でのモデル推定です。`),
-      ...(best.length ? spreadSection('1番のおすすめの狙い', best[0].route, rules, skill) : []),
+      el('p', { class: 'note' }, `${FLIGHTS[flight].label}フライト基準のモデル推定です。`),
+      ...(best.length ? spreadSection('1番のおすすめの狙い', best[0].route, rules, flight) : []),
     );
   } else {
     const { percent, finishProb, straightProb, followRate, steps, route } = evaluation;
@@ -56,7 +56,7 @@ export function renderEvaluation(section, { record, best, rules, skill, actions,
         el('span', { class: 'percent' }, String(percent), el('small', {}, '%')),
         el('span', { class: 'rank' }, `${rank.rank} ${rank.label}`)),
       el('p', { class: 'route-line' }, routeText(route, rules)),
-      el('p', { class: 'note' }, `想定レベル ${SKILLS[skill].label}。最善ルートを100%としたモデル推定です。`),
+      el('p', { class: 'note' }, `${FLIGHTS[flight].label}フライト基準。最善ルートを100%としたモデル推定です。`),
       el('h2', {}, 'このルートの中身'),
       el('dl', { class: 'metrics' },
         metric('このターンで上がれる確率', finishProb),
@@ -73,7 +73,7 @@ export function renderEvaluation(section, { record, best, rules, skill, actions,
           el('ul', {}, ...step.misses.slice(0, 3).map((miss) => el('li', {}, missText(miss, rules))))))),
       el('h2', {}, 'おすすめルート'),
       bestList(best, rules),
-      ...spreadSection('あなたの狙い', route, rules, skill),
+      ...spreadSection('あなたの狙い', route, rules, flight),
     );
   }
 
@@ -95,7 +95,7 @@ const outShort = (out) => OUT_LABELS[out].replace('アウト', '');
 
 function recordRow(record, onOpen) {
   const rules = { out: record.out, bull: record.bull };
-  const level = SKILLS[record.skill].label;
+  const level = `${FLIGHTS[record.flight].label}フライト`;
   const bull = record.bull === 'fat' ? '50/50' : '25・50';
   const flag = record.pass ? 'パス' : record.hint ? 'ヒント' : null;
   const d = new Date(record.t);
