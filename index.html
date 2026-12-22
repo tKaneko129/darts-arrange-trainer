@@ -86,6 +86,20 @@
         <p>フライトは、%とおすすめルート(解説を含む)の前提になる狙いのばらつきを決めます。出題される問題は変わりません。</p>
         <p>レーティング・01スタッツ・ブル率の値は、ダーツライブが公開している平均値を参考にした目安で、公式のものではありません。</p>
       </details>
+      <details class="help" id="rates">
+        <summary>フライトごとの BULL・TRIPLE・DOUBLE 率</summary>
+        <p>それぞれの的を狙って1投したとき、その的に入る確率です。評価と実践モードの抽選は、この前提で計算します。</p>
+        <table class="rates">
+          <thead><tr><th scope="col">フライト</th><th scope="col">BULL</th><th scope="col">TRIPLE</th><th scope="col">DOUBLE</th></tr></thead>
+          <tbody id="rates-body"></tbody>
+        </table>
+        <h2>値の決め方</h2>
+        <ul>
+          <li>BULL: ダーツライブが公開しているレーティング別の平均ブル率を、フライトごとに平均した値です。外側(SB)も含みます。</li>
+          <li>TRIPLE・DOUBLE: BULL 率に合う狙いのばらつきを求め、的の寸法に当てはめて計算した値です。どの数字でも同じです。</li>
+        </ul>
+        <p>TRIPLE は、ダーツライブが公開しているクリケットのトリプル率より低めに出ます。実際の成績ではなく、計算上の目安として見てください。</p>
+      </details>
     </section>
 
     <section id="screen-question" aria-labelledby="question-title" hidden>

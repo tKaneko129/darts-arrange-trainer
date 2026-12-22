@@ -102,6 +102,17 @@ function rotateRow(base, index) {
 }
 
 /**
+ * BULL・トリプル・ダブルを狙ったとき、その的に入る確率。どの数字でも同じ。
+ * bull は外側(SB)も含むブル全体
+ */
+export function aimRates({ sigma }) {
+  const rules = { bull: 'fat' };
+  const hit = (seg) => integrate(aimPoint(seg, rules), sigma);
+  const bull = hit('DB');
+  return { bull: bull.SB + bull.DB, triple: hit('T20').T20, double: hit('D20').D20 };
+}
+
+/**
  * 狙い → 着弾セグメントの確率表を作る。
  * @param {{bull:'fat'|'separate'}} rules
  * @param {{sigma:number}} flight sigma は mm

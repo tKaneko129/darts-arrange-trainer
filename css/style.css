@@ -80,6 +80,11 @@ legend { padding: 0; font-size: .875rem; color: var(--muted); margin-bottom: 2px
 .help { margin-top: 8px; color: var(--muted); font-size: .875rem; }
 .help summary { min-height: 44px; display: flex; align-items: center; gap: 8px; cursor: pointer; text-decoration: underline; }
 .help h2 { color: var(--chalk); margin-top: 12px; }
+.rates { width: 100%; margin-top: 8px; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.rates th, .rates td { padding: 6px 4px; border-bottom: 1px solid var(--line); text-align: right; }
+.rates th:first-child { text-align: left; }
+.rates td { color: var(--chalk); }
+.rates .is-current > * { color: var(--brass); font-weight: 700; }
 .help ul { padding-left: 1.2em; margin: 4px 0; }
 
 .history-link { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 8px; padding: 0 16px; }

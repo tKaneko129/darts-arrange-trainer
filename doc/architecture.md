@@ -44,6 +44,7 @@ validateRoute(score, route, rules, darts = 3)
 // accuracy.js
 FLIGHTS                // { C, CC, B, BB, A, AA, SA } 弱い順。各値は
                        // { label, rating:[min,max], statsFrom, bullRate(0〜1), sigma }
+aimRates({ sigma })    // { bull, triple, double } その的を狙って入る確率。bull は SB も含む
 buildHitTable(rules, { sigma })     // { sigma, rows: { [target]: { [seg]: probability } } }
 
 // evaluate.js

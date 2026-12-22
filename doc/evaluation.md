@@ -33,6 +33,19 @@ sigma は表に直接書かず、平均ブル率 `b` (0〜1) から求める。�
 sigma = DIM.sb / sqrt(-2 * ln(1 - b))
 ```
 
+この sigma で、的を狙って 1 投したときにその的へ入る確率(`aimRates`)。設定しているのは BULL だけで、
+TRIPLE と DOUBLE は計算の結果。どの数字でも同じ。
+
+| フライト | BULL (SB を含む) % | TRIPLE % | DOUBLE % |
+|---|---|---|---|
+| C | 8.8 | 2.9 | 4.5 |
+| CC | 18.4 | 6.2 | 9.0 |
+| B | 26.7 | 9.1 | 12.7 |
+| BB | 34.6 | 12.0 | 16.0 |
+| A | 43.6 | 15.4 | 19.6 |
+| AA | 55.5 | 20.2 | 24.2 |
+| SA | 70.5 | 27.2 | 30.3 |
+
 - 区分の出典: [DARTSLIVE STATS & RATINGS](https://dlservicehelp.dartslive.com/hc/en-us/articles/360058145813-Information-about-STATS-RATINGS)
 - 平均ブル率の出典: [DARTSLIVE App Radar chart](https://dlapp.zendesk.com/hc/en-us/articles/360057534453-Radar-chart)。
   レーティング別の平均値(2017 年 4 月 11 日時点)を、フライト内で単純平均した
