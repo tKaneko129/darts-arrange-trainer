@@ -25,16 +25,25 @@
             <label><input type="radio" name="out" value="double"><span>ダブル</span></label>
           </div>
         </fieldset>
-        <fieldset class="field">
-          <legend>ブル</legend>
-          <div class="seg">
-            <label><input type="radio" name="bull" value="fat"><span>50/50</span></label>
-            <label><input type="radio" name="bull" value="separate"><span>25・50</span></label>
-          </div>
-        </fieldset>
+        <div class="field-row">
+          <fieldset class="field">
+            <legend>ブル</legend>
+            <div class="seg">
+              <label><input type="radio" name="bull" value="fat"><span>50/50</span></label>
+              <label><input type="radio" name="bull" value="separate"><span>25/50</span></label>
+            </div>
+          </fieldset>
+          <fieldset class="field">
+            <legend>残り点数の表示</legend>
+            <div class="seg">
+              <label><input type="radio" name="rest" value="on"><span>ON</span></label>
+              <label><input type="radio" name="rest" value="off"><span>OFF</span></label>
+            </div>
+          </fieldset>
+        </div>
         <fieldset class="field">
           <legend>出題範囲</legend>
-          <div class="seg seg-wrap" id="range-options"></div>
+          <div class="seg seg-fit" id="range-options"></div>
         </fieldset>
         <fieldset class="field" aria-describedby="flight-info">
           <legend>あなたのフライト</legend>
@@ -50,7 +59,7 @@
       <details class="help">
         <summary>表記・ルール・%の出し方</summary>
         <h2>表記</h2>
-        <p>S はシングル、D はダブル、T はトリプル。T20 はトリプル20(60点)。BULL はブル、25・50 のときは外側が SB、中心が DB。</p>
+        <p>S はシングル、D はダブル、T はトリプル。T20 はトリプル20(60点)。BULL はブル、25/50 のときは外側が SB、中心が DB。</p>
         <h2>上がり方</h2>
         <ul>
           <li>オープン: どこで 0 にしても上がり</li>
@@ -58,6 +67,7 @@
           <li>ダブル: ダブルか DB で 0 にすると上がり(SB は不可)</li>
         </ul>
         <p>点を超える、上がれない形で 0 になる、マスター・ダブルで残り 1 になるとバーストです。</p>
+        <p>残り点数の表示を OFF にすると、入力中は残り点数を出しません。上がりにならないルートは 0% になります。</p>
         <h2>%の出し方</h2>
         <p>着弾が狙いの周りにばらつくと仮定し、上がりやすさ(外した後の立て直しや残し目も含む)と、ルートどおりに入る確率を合わせて計算します。最後の1投が外れて上がれなかったときに、次のターンが楽な数字が残るかも反映します。同じ点数で一番良いルートを 100% とした比です。個人の癖や得意な数字は反映しない推定値です。</p>
         <h2>フライト</h2>
@@ -69,10 +79,6 @@
     <section id="screen-question" aria-labelledby="question-title" hidden>
       <div class="q-bar">
         <p id="progress"></p>
-        <button type="button" class="btn btn-quiet" id="quit">やめる</button>
-      </div>
-      <div class="q-head">
-        <h1 id="question-title" tabindex="-1"><span class="score-label">残り</span><span class="score" id="score"></span><span class="visually-hidden">点</span></h1>
         <fieldset class="mode">
           <legend class="visually-hidden">入力方法</legend>
           <div class="seg">
@@ -80,6 +86,10 @@
             <label><input type="radio" name="input" value="keypad"><span>キーパッド</span></label>
           </div>
         </fieldset>
+        <button type="button" class="btn btn-quiet" id="quit">やめる</button>
+      </div>
+      <div class="q-head">
+        <h1 id="question-title" tabindex="-1"><span class="score-label">残り</span><span class="score" id="score"></span><span class="visually-hidden">点</span></h1>
       </div>
       <ol class="slots" id="slots" aria-label="入力したルート"></ol>
       <div class="q-input">

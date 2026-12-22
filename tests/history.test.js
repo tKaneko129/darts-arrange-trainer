@@ -108,3 +108,28 @@ test('review uses the latest answer per condition, newest first', () => {
   ];
   equal(reviewQueue(records).map((r) => r.t), [6, 4, 3, 2]);
 });
+
+// 残り点数を隠して失敗した回答
+const failed = (extra = {}) => record({ score: 61, route: ['S20', 'S1'], percent: 0, ...extra });
+
+test('history keeps failed routes scored 0% and reviews them', () => {
+  const list = [
+    failed({ t: 1 }),                                   // 上がれていない
+    failed({ t: 2, score: 40, route: ['T20', 'D20'] }), // バースト
+    failed({ t: 3, score: 32, route: ['D16', 'S1'] }),  // 上がった後の余分な投
+  ];
+  const storage = fake();
+  for (const item of list) assert(appendHistory(item, storage));
+  equal(loadHistory(storage), list);
+  equal(summarize([...list, record({ percent: 100 })]).average, 25);
+  equal(reviewQueue(loadHistory(storage)).map((r) => r.t), [3, 2, 1]);
+});
+
+test('history rejects other unfinished routes', () => {
+  const bad = [
+    failed({ percent: 1 }), failed({ route: [] }), failed({ route: ['S20', 'X1'] }),
+    failed({ route: ['MISS'] }), failed({ route: ['S1', 'S1', 'S1', 'S1'] }),
+    failed({ darts: 1, score: 60 }), failed({ pass: true }),
+  ];
+  equal(loadHistory(fake(JSON.stringify(bad))), []);
+});

@@ -1,5 +1,5 @@
 // 回答履歴の保存と集計。DOM には触れない。形式は doc/spec.md の「履歴」。
-import { FLIGHTS, validateRoute } from '../engine/index.js';
+import { FLIGHTS, listTargets, validateRoute } from '../engine/index.js';
 
 const KEY = 'arrange-lab:history:v1';
 const LIMIT = 1000;
@@ -21,9 +21,14 @@ function normalize(item) {
   if (!Array.isArray(route) || !route.every((seg) => typeof seg === 'string')) return null;
   if (pass) {
     if (route.length || percent !== null) return null;
-  } else if (!isInteger(percent, 0, 100) || !validateRoute(score, route, { out, bull }, darts).ok) {
+  } else {
+    if (!isInteger(percent, 0, 100)) return null;
     // validateRoute は的の名前と、上がりになることも確かめる
-    return null;
+    if (!validateRoute(score, route, { out, bull }, darts).ok) {
+      // 上がりになっていないルートは、残り点数を隠して失敗した 0% だけ認める
+      const targets = listTargets();
+      if (percent !== 0 || !route.length || route.length > darts || !route.every((seg) => targets.includes(seg))) return null;
+    }
   }
   return { t, score, darts, out, bull, flight, route: route.slice(), percent, pass, hint };
 }

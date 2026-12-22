@@ -4,7 +4,7 @@ import { RANGES, FLIGHTS } from '../engine/index.js';
 const KEY = 'arrange-lab:settings:v1';
 
 const defaultRange = (RANGES.find((r) => r.min === 41) ?? RANGES[0]).id;
-const DEFAULTS = { out: 'open', bull: 'fat', range: defaultRange, flight: 'BB', input: 'board' };
+const DEFAULTS = { out: 'open', bull: 'fat', range: defaultRange, flight: 'BB', input: 'board', rest: 'on' };
 
 const ALLOWED = {
   out: ['open', 'master', 'double'],
@@ -12,6 +12,7 @@ const ALLOWED = {
   range: RANGES.map((r) => r.id),
   flight: Object.keys(FLIGHTS),
   input: ['board', 'keypad'],
+  rest: ['on', 'off'],
 };
 
 export function loadSettings() {
@@ -36,6 +37,7 @@ export function saveSettings(settings) {
 }
 
 export const OUT_LABELS = { open: 'オープンアウト', master: 'マスターアウト', double: 'ダブルアウト' };
+export const outShort = (out) => OUT_LABELS[out].replace('アウト', '');
 
 /** SB と DB を区別せず「ブル」1 つにするルールか */
 export const isSingleBull = (rules) => rules.bull === 'fat' && rules.out !== 'double';
