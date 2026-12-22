@@ -1,19 +1,25 @@
 // 画面の流れと出題中の操作。
 import {
-  RANGES, FLIGHTS, applyDart, buildHitTable, createEvaluator, createQuiz, grade, validateRoute,
+  RANGES, FLIGHTS, applyDart, buildHitTable, createEvaluator, createOpponent, createQuiz,
+  describeOpponent, grade, judgeTurn, pct, throwDart, validateRoute,
 } from '../engine/index.js';
 import { bustText } from './attempt.js';
 import { createBoard } from './board-view.js';
 import { createKeypad } from './keypad-view.js';
-import { appendHistory, clearHistory, loadHistory, reviewQueue, summarize } from './history.js';
+import { appendHistory, clearHistory, loadHistory, reviewQueue } from './history.js';
+import { renderMatchEvaluation } from './match-view.js';
 import { renderEvaluation, renderHistory, timeLabel } from './screens.js';
 import { OUT_LABELS, el, loadSettings, longName, outShort, saveSettings, shortName } from './state.js';
 
 const $ = (id) => document.getElementById(id);
 const settings = loadSettings();
-const evaluators = new Map();
+const evaluators = new Map(); // 条件ごとの { evaluator, hitTable }
 const PAGE = 50;    // 履歴の一覧に一度に足す件数
-let session = null; // 練習または復習 1 回分
+const LOCK_MS = 400;   // 実践で 1 投した直後に入力を受け付けない時間
+const RESULT_MS = 1500; // 実践のターンが終わってから評価へ進むまで
+const START_LABELS = { start: '練習を始める', 'start-match': '実践で鍛える' };
+// 練習、実践、または復習・投げ直し(review) 1 回分。mode は practice / match
+let session = null;
 const historyView = { shown: PAGE, scrollY: 0 };
 let loading = false; // 評価器の準備中は画面の操作を受け付けない
 let turn = null;    // 出題中の 1 問
@@ -26,15 +32,16 @@ const nextPaint = () => new Promise((resolve) => {
   requestAnimationFrame(() => setTimeout(() => { clearTimeout(timer); resolve(); }, 0));
 });
 
+const evaluatorKey = (rules, flight) => `${rules.out}|${rules.bull}|${flight}`;
+
 function getEvaluator(rules, flight) {
-  const key = `${rules.out}|${rules.bull}|${flight}`;
+  const key = evaluatorKey(rules, flight);
   if (!evaluators.has(key)) {
-    evaluators.set(key, createEvaluator(rules, buildHitTable(rules, { sigma: FLIGHTS[flight].sigma })));
+    const hitTable = buildHitTable(rules, { sigma: FLIGHTS[flight].sigma });
+    evaluators.set(key, { evaluator: createEvaluator(rules, hitTable), hitTable });
   }
   return evaluators.get(key);
 }
-
-const evaluatorKey = (rules, flight) => `${rules.out}|${rules.bull}|${flight}`;
 
 // 評価器があればすぐに、なければ一度描画してから作って then を呼ぶ
 async function withEvaluator(rules, flight, then) {
@@ -46,7 +53,8 @@ async function withEvaluator(rules, flight, then) {
     loading = false;
   }
   try {
-    then(getEvaluator(rules, flight));
+    const { evaluator, hitTable } = getEvaluator(rules, flight);
+    then(evaluator, hitTable);
   } catch (error) {
     console.error(error);
     goHome();
@@ -80,10 +88,12 @@ function showScreen(name, focus = true) {
 }
 
 function refreshHome() {
-  const { total, average } = summarize(loadHistory());
-  $('history-summary').textContent = total
-    ? `${total}問・平均 ${average === null ? 'なし' : `${average}%`}`
-    : 'まだありません';
+  const records = loadHistory();
+  const counts = [['練習', 'practice'], ['実践', 'match']].map(([label, mode]) => {
+    const count = records.filter((r) => r.mode === mode).length;
+    return count ? `${label}${count}問` : null;
+  });
+  $('history-summary').textContent = counts.filter(Boolean).join('・') || 'まだありません';
 }
 
 function goHome() {
@@ -124,43 +134,48 @@ function initSetup() {
   showFlightInfo();
   form.addEventListener('submit', (event) => {
     event.preventDefault();
-    start();
+    start('practice');
   });
+  $('start-match').addEventListener('click', () => start('match'));
 }
 
-async function start() {
+async function start(mode) {
   const mine = ++ticket;
   loading = false;
-  const button = $('start');
-  button.disabled = true;
-  button.textContent = '計算中…';
+  const buttons = Object.keys(START_LABELS).map($);
+  for (const button of buttons) {
+    button.disabled = true;
+    button.textContent = '計算中…';
+  }
   try {
     await nextPaint();
     if (mine !== ticket) return;
     const rules = { out: settings.out, bull: settings.bull };
     const flight = settings.flight;
-    const evaluator = getEvaluator(rules, flight);
+    const { evaluator } = getEvaluator(rules, flight);
     const range = RANGES.find((r) => r.id === settings.range);
     const questions = createQuiz({ evaluator, range, darts: 3 });
     if (!questions.length) {
       $('setup-message').textContent = 'この条件で出題できる点数がありません。出題範囲を変えてください。';
       return;
     }
-    session = { mode: 'practice', rules, flight, range, questions, index: 0, answered: 0 };
+    session = { mode, review: false, rules, flight, range, questions, index: 0, answered: 0 };
     ask();
   } catch (error) {
     console.error(error);
     $('setup-message').textContent = '開始できませんでした。ページを再読み込みしてください。';
   } finally {
-    button.disabled = false;
-    button.textContent = '練習を始める';
+    for (const button of buttons) {
+      button.disabled = false;
+      button.textContent = START_LABELS[button.id];
+    }
   }
 }
 
-/** records を出題する。back は終わりに戻る先 */
+/** records を出題する。実践の記録なら同じ条件で投げ直す。back は終わりに戻る先 */
 function startReview(records, back) {
   if (loading || !records.length) return;
-  session = { mode: 'review', questions: records, index: 0, answered: 0, back };
+  session = { mode: records[0].mode, review: true, questions: records, index: 0, answered: 0, back };
   ask();
 }
 
@@ -168,23 +183,47 @@ function startReview(records, back) {
 
 function ask() {
   const question = session.questions[session.index];
-  // 復習は回答時のルールとフライトで出す
-  const rules = session.mode === 'review' ? { out: question.out, bull: question.bull } : session.rules;
-  const flight = session.mode === 'review' ? question.flight : session.flight;
-  withEvaluator(rules, flight, (evaluator) => {
+  const match = session.mode === 'match';
+  // 復習と投げ直しは回答時のルールとフライトで出す
+  const rules = session.review ? { out: question.out, bull: question.bull } : session.rules;
+  const flight = session.review ? question.flight : session.flight;
+  withEvaluator(rules, flight, (evaluator, hitTable) => {
     const { score, darts } = question;
-    turn = { score, darts, rules, flight, evaluator, route: [], afters: [], finished: false, busy: false, saved: false, hideRest: settings.rest === 'off' };
-    board = createBoard($('board'), rules, addDart);
-    createKeypad($('keypad'), rules, addDart);
-    const where = session.mode === 'review'
-      ? `復習 ${session.index + 1} / ${session.questions.length}`
-      : `${session.answered + 1}問目`;
+    turn = { score, darts, rules, flight, evaluator, match, route: [], afters: [], finished: false, busy: false, saved: false, hideRest: settings.rest === 'off' };
+    if (match) {
+      // over はターンを終えた投の status。終わるまで null
+      const opponent = session.review ? question.opponent : createOpponent(evaluator);
+      Object.assign(turn, { hitTable, opponent, throws: [], over: null, lockedUntil: 0 });
+    }
+    const pick = match ? throwAt : addDart;
+    board = createBoard($('board'), rules, pick);
+    createKeypad($('keypad'), rules, pick);
+    let where;
+    if (match) where = session.review ? '実践 投げ直し' : `実践 ${session.answered + 1}問目`;
+    else if (session.review) where = `復習 ${session.index + 1} / ${session.questions.length}`;
+    else where = `${session.answered + 1}問目`;
     // 幅が狭いときは区切りの後ろで 2 行にする
     $('progress').replaceChildren(el('span', {}, `${where}・`), el('span', {}, outShort(rules.out)));
-    update(`残り${score}。${darts}本以内の上がりルートを入力してください。`);
+    $('screen-question').classList.toggle('is-match', match);
+    $('undo').hidden = match;
+    $('opponent').hidden = !match;
+    if (match) {
+      showOpponent();
+      updateMatch(`残り${score}。相手は残り${turn.opponent}。的を選ぶと、その場で1投になります。`);
+    } else {
+      update(`残り${score}。${darts}本以内の上がりルートを入力してください。`);
+    }
     showMode();
     showScreen('question');
   });
+}
+
+function showOpponent() {
+  const { score, chance, label } = describeOpponent(turn.evaluator, turn.opponent);
+  const about = chance >= 0.001 ? '約' : '';
+  $('opponent').replaceChildren(
+    el('strong', {}, `相手 残り ${score}`),
+    el('span', {}, chance > 0 ? `次で上がる確率 ${about}${pct(chance)}・${label}` : label));
 }
 
 function showMode() {
@@ -255,6 +294,108 @@ function addDart(seg) {
   return true;
 }
 
+/* ---- 実践の 1 ターン ---- */
+
+function updateMatch(message) {
+  const { score, darts, rules, throws, afters, over, busy, hideRest } = turn;
+  // 残り点数を隠すときも、ターンが終われば見せる
+  const reveal = !hideRest || over !== null;
+  $('slots').replaceChildren(...Array.from({ length: darts }, (_, i) => {
+    const thrown = throws[i];
+    const end = i === throws.length - 1 ? over : null;
+    let rest = `${i + 1}投目`;
+    if (thrown) {
+      if (!reveal) rest = '';
+      else if (end === 'finish') rest = '上がり';
+      else if (end === 'bust') rest = 'バースト';
+      else rest = `残り${afters[i]}`;
+    }
+    return el('li', { class: `slot${thrown ? ' is-filled' : ''}${end === 'finish' ? ' is-finish' : ''}` },
+      el('span', { class: 'visually-hidden' }, `${i + 1}投目`),
+      el('span', { class: 'slot-seg' }, thrown ? shortName(thrown.hit, rules) : '−'),
+      el('span', { class: 'slot-aim' }, thrown ? `狙い ${shortName(thrown.aim, rules)}` : ''),
+      el('span', { class: 'slot-rest' }, rest));
+  }));
+  const live = reveal && throws.length > 0;
+  $('score').textContent = String(live ? remaining() : score);
+  $('score-label').textContent = !reveal && throws.length ? '問題' : '残り';
+  $('score-from').textContent = !live ? '' : over === 'bust' ? 'バースト' : `${score}から`;
+  board.showThrows(throws);
+  $('submit').disabled = busy || over === null;
+  $('submit').textContent = busy ? '計算中…' : '評価へ';
+  if (message !== undefined) $('q-message').textContent = message;
+}
+
+/** 狙って 1 投する。受け付けたら true */
+function throwAt(aim) {
+  if (!turn || turn.busy || turn.over || performance.now() < turn.lockedUntil) return false;
+  const { score, rules, darts } = turn;
+  const hit = throwDart(turn.hitTable, aim);
+  const result = applyDart(remaining(), hit, rules);
+  turn.throws.push({ aim, hit });
+  // バーストは開始時の点数に戻る
+  turn.afters.push(result.status === 'bust' ? score : result.remaining);
+  if (result.status !== 'continue' || turn.throws.length === darts) turn.over = result.status;
+  turn.lockedUntil = performance.now() + LOCK_MS;
+
+  const count = turn.throws.length;
+  let message = `${count}投目 狙い ${shortName(aim, rules)} → 着弾 ${shortName(hit, rules)}。`;
+  if (turn.over === 'finish') message += '上がりです。';
+  else if (turn.over === 'bust') message += `バースト。残りは${score}に戻ります。`;
+  else if (turn.over) message += `${darts}投を終えて残り${remaining()}。`;
+  else if (!turn.hideRest) message += `残り${remaining()}。`;
+  updateMatch(message);
+
+  if (turn.over) {
+    const mine = ++ticket;
+    setTimeout(() => { if (mine === ticket) finishMatch(); }, RESULT_MS);
+  }
+  return true;
+}
+
+async function finishMatch() {
+  if (!turn || turn.busy || !turn.over) return;
+  const current = turn;
+  const mine = ++ticket; // 自動で進むタイマーを無効にする
+  current.busy = true;
+  updateMatch();
+  await nextPaint();
+  if (mine !== ticket) return;
+  try {
+    const { evaluator, rules, flight, score, darts, opponent, throws } = current;
+    const evaluation = judgeTurn(evaluator, rules, { score, opponent, throws });
+    if (!evaluation.ok) throw new Error(`judge failed: ${evaluation.reason}`);
+    const record = {
+      t: Date.now(), score, darts, out: rules.out, bull: rules.bull, flight,
+      route: [], percent: evaluation.percent, pass: false, hint: false,
+      mode: 'match', opponent, throws: throws.slice(),
+    };
+    // 表示で失敗してやり直しても、二重には保存しない
+    if (!current.saved) current.saved = appendHistory(record);
+    session.answered++;
+    renderMatchEvaluation($('screen-evaluation'), {
+      evaluation, rules, flight, saveFailed: !current.saved, actions: resultActions(),
+    });
+    turn = null;
+    showScreen('evaluation');
+  } catch (error) {
+    console.error(error);
+    current.busy = false;
+    updateMatch('評価できませんでした。ページを再読み込みしてください。');
+  }
+}
+
+// 出題直後の評価画面の操作
+function resultActions() {
+  const last = session.review && session.index === session.questions.length - 1;
+  return [
+    last ? { label: '履歴に戻る', onClick: session.back } : { label: '次の問題', onClick: next },
+    { label: 'ホームに戻る', onClick: goHome },
+  ];
+}
+
+/* ---- 練習の評価 ---- */
+
 function undo() {
   if (!turn.route.length) return;
   turn.route.pop();
@@ -283,7 +424,7 @@ async function finishTurn() {
     const best = evaluator.bestRoutes(score, { darts, limit: 3 });
     const record = {
       t: Date.now(), score, darts, out: rules.out, bull: rules.bull, flight,
-      route: route.slice(), percent: 0, pass: false, hint: false,
+      route: route.slice(), percent: 0, pass: false, hint: false, mode: 'practice',
     };
     let evaluation = null;
     if (!failed) {
@@ -294,18 +435,13 @@ async function finishTurn() {
     // 表示で失敗してやり直しても、二重には保存しない
     if (!current.saved) current.saved = appendHistory(record);
     session.answered++;
-    const last = session.mode === 'review' && session.index === session.questions.length - 1;
-    const back = session.back;
     renderEvaluation($('screen-evaluation'), {
       record: { ...record, evaluation }, best, rules, flight, saveFailed: !current.saved,
       comparison: compareBest(evaluator, {
         // 失敗は 2 番手と比べる
         score, darts, rules, best, route: failed ? [] : record.route, storedPercent: failed ? null : record.percent,
       }),
-      actions: [
-        last ? { label: '履歴に戻る', onClick: back } : { label: '次の問題', onClick: next },
-        { label: 'ホームに戻る', onClick: goHome },
-      ],
+      actions: resultActions(),
     });
     turn = null;
     showScreen('evaluation');
@@ -323,7 +459,7 @@ function next() {
     // 一巡したら順番を変えて続ける
     const { rules, flight, range, questions } = session;
     session.questions = createQuiz({
-      evaluator: getEvaluator(rules, flight), range, darts: 3, avoid: questions[questions.length - 1].score,
+      evaluator: getEvaluator(rules, flight).evaluator, range, darts: 3, avoid: questions[questions.length - 1].score,
     });
     session.index = 0;
   }
@@ -343,7 +479,6 @@ function showHistory({ restore = false, focus = true } = {}) {
   const queue = reviewQueue(records);
   renderHistory($('screen-history'), {
     records,
-    summary: summarize(records),
     reviewCount: queue.length,
     shown: historyView.shown,
     onOpen: openDetail,
@@ -373,6 +508,22 @@ function openDetail(record) {
   const rules = { out: record.out, bull: record.bull };
   const { score, darts, flight, route, pass, percent } = record;
   const back = () => showHistory({ restore: true });
+  const context = `${timeLabel(record.t)}・${OUT_LABELS[rules.out]}`;
+  const actions = [
+    { label: 'もう一度解く', onClick: () => startReview([record], back) },
+    { label: '履歴に戻る', onClick: back },
+  ];
+  if (record.mode === 'match') {
+    withEvaluator(rules, flight, (evaluator) => {
+      const evaluation = judgeTurn(evaluator, rules, record);
+      if (!evaluation.ok) throw new Error(`judge failed: ${evaluation.reason}`);
+      // 見出しと解説は保存時の値に合わせる
+      Object.assign(evaluation, { percent, grade: grade(percent) });
+      renderMatchEvaluation($('screen-evaluation'), { evaluation, rules, flight, context, actions });
+      showScreen('evaluation');
+    });
+    return;
+  }
   withEvaluator(rules, flight, (evaluator) => {
     let evaluation = null;
     const failed = !pass && !validateRoute(score, route, rules, darts).ok;
@@ -389,12 +540,7 @@ function openDetail(record) {
       comparison: compareBest(evaluator, {
         score, darts, rules, best, route: evaluation ? route : [], storedPercent: evaluation ? percent : null,
       }),
-      rules, flight,
-      context: `${timeLabel(record.t)}・${OUT_LABELS[rules.out]}`,
-      actions: [
-        { label: 'もう一度解く', onClick: () => startReview([record], back) },
-        { label: '履歴に戻る', onClick: back },
-      ],
+      rules, flight, context, actions,
     });
     showScreen('evaluation');
   });
@@ -407,4 +553,4 @@ refreshHome();
 $('open-history').addEventListener('click', () => showHistory());
 $('quit').addEventListener('click', goHome);
 $('undo').addEventListener('click', undo);
-$('submit').addEventListener('click', finishTurn);
+$('submit').addEventListener('click', () => (turn?.match ? finishMatch() : finishTurn()));

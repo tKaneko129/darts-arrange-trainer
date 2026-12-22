@@ -15,7 +15,7 @@ function fake(initial) {
 
 const record = (extra = {}) => ({
   t: 1000, score: 40, darts: 3, out: 'double', bull: 'separate', flight: 'BB',
-  route: ['D20'], percent: 100, pass: false, hint: false, ...extra,
+  route: ['D20'], percent: 100, pass: false, hint: false, mode: 'practice', ...extra,
 });
 const passed = (extra = {}) => record({ route: [], percent: null, pass: true, ...extra });
 
@@ -132,4 +132,59 @@ test('history rejects other unfinished routes', () => {
     failed({ darts: 1, score: 60 }), failed({ pass: true }),
   ];
   equal(loadHistory(fake(JSON.stringify(bad))), []);
+});
+
+// 実践の回答。61 から S20, 外れて盤外, S1 で残り 40
+const match = (extra = {}) => record({
+  score: 61, route: [], percent: 70, mode: 'match', opponent: 40,
+  throws: [{ aim: 'S20', hit: 'S20' }, { aim: 'S1', hit: 'MISS' }, { aim: 'S1', hit: 'S1' }],
+  ...extra,
+});
+const at = (aim, hit = aim) => ({ aim, hit });
+
+test('history round trips match records', () => {
+  const list = [
+    match({ t: 1 }),
+    match({ t: 2, score: 40, throws: [at('D20')] }),                  // 1 投で上がり
+    match({ t: 3, score: 32, throws: [at('S1'), at('D16', 'T16')] }), // 2 投でバースト
+    match({ t: 4, score: 180, opponent: 260 }),
+    match({ t: 5, opponent: 2 }),
+  ];
+  const storage = fake();
+  for (const item of list) assert(appendHistory(item, storage));
+  equal(loadHistory(storage), list);
+});
+
+test('history rejects broken match records', () => {
+  const bad = [
+    match({ score: 181 }), match({ score: 0 }), match({ darts: 2, score: 61 }), match({ route: ['S20'] }),
+    match({ percent: null }), match({ percent: 101 }), match({ percent: 50.5 }),
+    match({ pass: true }), match({ hint: true }),
+    match({ opponent: 1 }), match({ opponent: 261 }), match({ opponent: 40.5 }), match({ opponent: undefined }),
+    match({ throws: undefined }), match({ throws: [] }), match({ throws: [null] }),
+    match({ throws: [at('X1', 'S1')] }), match({ throws: [at('MISS')] }), match({ throws: [at('S1', 'X1')] }),
+    match({ throws: [at('S1'), at('S1')] }),                              // ターンの途中
+    match({ throws: [at('S1'), at('S1'), at('S1'), at('S1')] }),
+    match({ score: 40, throws: [at('D20'), at('S1')] }),                  // 上がった後の投
+    match({ score: 32, throws: [at('T20'), at('S1'), at('S1')] }),        // バーストした後の投
+    match({ mode: 'x' }), record({ mode: 'x' }), record({ mode: null }),
+  ];
+  equal(loadHistory(fake(JSON.stringify(bad))), []);
+});
+
+test('history treats records without mode as practice', () => {
+  const { mode, ...old } = record();
+  equal(loadHistory(fake(JSON.stringify([old]))), [record()]);
+});
+
+test('summaries are taken per mode and review skips match records', () => {
+  const list = [
+    record({ t: 1, percent: 40 }), match({ t: 2, percent: 90 }),
+    match({ t: 3, percent: 10, score: 40, out: 'double', throws: [at('D20', 'T20')] }),
+  ];
+  const of = (mode) => summarize(list.filter((r) => r.mode === mode));
+  equal(of('practice'), { total: 1, scored: 1, average: 40, recentAverage: 40 });
+  equal(of('match'), { total: 2, scored: 2, average: 50, recentAverage: 50 });
+  // 同じ条件の新しい実践があっても、練習の復習は残る
+  equal(reviewQueue(list).map((r) => r.t), [1]);
 });

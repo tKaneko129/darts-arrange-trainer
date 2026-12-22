@@ -2,7 +2,8 @@
 import { FLIGHTS, buildBestReasons, buildComments, grade, leaveLabel, leavePoints, pct } from '../engine/index.js';
 import { analyzeAttempt } from './attempt.js';
 import { createSpreadBoard } from './board-view.js';
-import { OUT_LABELS, el, outShort, routeText, shortName } from './state.js';
+import { replayTurn, summarize } from './history.js';
+import { OUT_LABELS, el, outShort, resultText, routeText, shortName } from './state.js';
 
 const leaveText = (value) => `${leaveLabel(value)} ${leavePoints(value)}`;
 
@@ -36,7 +37,11 @@ function missText(miss, rules, score) {
   return `外れて ${name} (${pct(miss.prob)}) → ${after}`;
 }
 
-const metric = (label, text) => el('div', {}, el('dt', {}, label), el('dd', {}, text));
+export const metric = (label, text) => el('div', {}, el('dt', {}, label), el('dd', {}, text));
+
+// 上端に残す操作。先頭が主ボタン
+export const actionBar = (actions) => el('div', { class: 'eval-actions' }, ...actions.map(({ label, onClick }, i) =>
+  el('button', { type: 'button', class: i ? 'btn' : 'btn btn-primary', onclick: onClick }, label)));
 
 function bestList(best, rules) {
   return el('ol', { class: 'plain best' }, ...best.map((item) =>
@@ -104,7 +109,7 @@ function failureSections({ score, darts, route }, rules) {
 }
 
 /**
- * 評価の詳細。出題直後と履歴の両方で使う。
+ * 練習の評価の詳細。出題直後と履歴の両方で使う。
  * @param {object} options.record 表示する回答。pass でなく evaluation が null なら失敗の表示
  * @param {{label:string, onClick:()=>void}[]} options.actions 先頭が主ボタン
  * @param {object|null} options.comparison 1 番のルートと比較相手の評価
@@ -113,9 +118,8 @@ export function renderEvaluation(section, { record, best, comparison, rules, fli
   const { evaluation, pass, hint, score } = record;
   const kicker = [context, `残り ${score}`, hint && 'ヒントあり'].filter(Boolean).join('・');
   const parts = [
-    el('div', { class: 'eval-actions' }, ...actions.map(({ label, onClick }, i) =>
-      el('button', { type: 'button', class: i ? 'btn' : 'btn btn-primary', onclick: onClick }, label))),
-    el('p', { class: 'kicker' }, kicker),
+    actionBar(actions),
+    el('p', { class: 'kicker' }, el('span', { class: 'mode-tag' }, MODE_LABELS.practice), kicker),
   ];
   if (saveFailed) parts.push(el('p', { class: 'save-failed', role: 'alert' }, '履歴を保存できませんでした'));
 
@@ -158,6 +162,7 @@ export function renderEvaluation(section, { record, best, comparison, rules, fli
     );
   }
 
+  section.classList.remove('is-match');
   section.replaceChildren(...parts);
 }
 
@@ -170,27 +175,53 @@ export const timeLabel = (t) => {
   return `${d.getMonth() + 1}/${d.getDate()} ${d.getHours()}:${pad(d.getMinutes())}`;
 };
 
+const MODE_LABELS = { practice: '練習', match: '実践' };
+
 function recordRow(record, onOpen) {
   const rules = { out: record.out, bull: record.bull };
   const level = `${FLIGHTS[record.flight].label}フライト`;
   const bull = record.bull === 'fat' ? '50/50' : '25/50';
-  const flag = record.pass ? 'パス' : record.hint ? 'ヒント' : null;
+  const match = record.mode === 'match';
+  const flag = record.pass && record.hint ? 'パス・ヒント' : record.pass ? 'パス' : record.hint ? 'ヒント' : null;
+  // 実践は着弾したところを並べる
+  const route = record.pass ? null : routeText(match ? record.throws.map((t) => t.hit) : record.route, rules);
+  const result = match ? resultText(replayTurn(record.score, record.throws, rules)) : null;
   const d = new Date(record.t);
   const name = [
+    MODE_LABELS[record.mode],
     `残り${record.score}`,
-    record.pass ? 'パス' : `ルート ${routeText(record.route, rules)}`,
+    record.pass ? 'パス' : `${match ? '着弾' : 'ルート'} ${route}`,
+    result && `結果 ${result}`,
     record.pass ? null : `評価 ${record.percent}%`,
     record.hint ? 'ヒントあり' : null,
     `${OUT_LABELS[record.out]}、ブル${bull}、${level}`,
     `${d.getHours()}時${d.getMinutes()}分`,
   ].filter(Boolean).join('、');
   return el('li', {},
-    el('button', { type: 'button', class: 'record', 'aria-label': `${name}。詳細を表示`, onclick: () => onOpen(record) },
+    el('button', { type: 'button', class: `record is-${record.mode}`, 'aria-label': `${name}。詳細を表示`, onclick: () => onOpen(record) },
       el('span', { class: 'record-score' }, String(record.score)),
-      el('span', { class: 'record-route' }, record.pass ? '−' : routeText(record.route, rules)),
+      el('span', { class: 'record-route' }, route ?? '−'),
       el('span', { class: 'record-percent' }, record.pass ? '−' : `${record.percent}%`),
-      el('span', { class: 'record-meta' }, `${outShort(record.out)}・${bull}・${level}`,
-        flag ? el('span', { class: 'record-flags' }, record.pass && record.hint ? 'パス・ヒント' : flag) : null)));
+      el('span', { class: 'record-meta' },
+        el('span', { class: 'mode-tag' }, MODE_LABELS[record.mode]),
+        [result, outShort(record.out), bull, level].filter(Boolean).join('・'),
+        flag ? el('span', { class: 'record-flags' }, flag) : null)));
+}
+
+// モードごとの集計。記録がなければ出さない
+function statsSection(mode, records) {
+  const summary = summarize(records.filter((r) => r.mode === mode));
+  if (!summary.total) return [];
+  const stat = (label, value) => el('div', {}, el('dt', {}, label), el('dd', {}, value));
+  const percent = (value) => (value === null ? '−' : `${value}%`);
+  return [
+    el('h2', { class: `mode-title is-${mode}` }, MODE_LABELS[mode]),
+    el('dl', { class: 'stats' },
+      stat('回答数', String(summary.total)),
+      stat('全体の平均', percent(summary.average)),
+      stat('直近20問の平均', percent(summary.recentAverage))),
+    summary.total > summary.scored ? el('p', { class: 'note' }, '平均はパスを除きます。') : null,
+  ].filter(Boolean);
 }
 
 function clearControl(total, onClear) {
@@ -218,7 +249,7 @@ function clearControl(total, onClear) {
  * @param {object[]} options.records 古い順
  * @param {number} options.shown 一覧に出す件数
  */
-export function renderHistory(section, { records, summary, reviewCount, shown, onOpen, onMore, onReview, onHome, onClear }) {
+export function renderHistory(section, { records, reviewCount, shown, onOpen, onMore, onReview, onHome, onClear }) {
   const head = el('div', { class: 'history-head' },
     el('h1', { id: 'history-title', tabindex: '-1' }, '履歴'),
     el('button', { type: 'button', class: 'btn btn-quiet', onclick: onHome }, 'ホームに戻る'));
@@ -232,9 +263,6 @@ export function renderHistory(section, { records, summary, reviewCount, shown, o
         el('button', { type: 'button', class: 'btn btn-primary', onclick: onHome }, '練習を始めに行く')));
     return;
   }
-
-  const stat = (label, value) => el('div', {}, el('dt', {}, label), el('dd', {}, value));
-  const percent = (value) => (value === null ? '−' : `${value}%`);
 
   const list = [];
   let day = null;
@@ -251,11 +279,8 @@ export function renderHistory(section, { records, summary, reviewCount, shown, o
 
   section.replaceChildren(
     head,
-    el('dl', { class: 'stats' },
-      stat('回答数', String(summary.total)),
-      stat('全体の平均', percent(summary.average)),
-      stat('直近20問の平均', percent(summary.recentAverage))),
-    summary.total > summary.scored ? el('p', { class: 'note' }, '平均はパスを除きます。') : '',
+    ...statsSection('practice', records),
+    ...statsSection('match', records),
     el('div', { class: 'screen-actions' },
       reviewCount
         ? el('button', { type: 'button', class: 'btn btn-primary', onclick: onReview }, `復習する (${reviewCount}問)`)

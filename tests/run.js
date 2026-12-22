@@ -6,6 +6,7 @@ import './rules.test.js';
 import './accuracy.test.js';
 import './evaluate.test.js';
 import './quiz.test.js';
+import './match.test.js';
 import './history.test.js';
 import './attempt.test.js';
 

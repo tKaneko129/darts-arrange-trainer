@@ -68,6 +68,12 @@ function center(seg) {
   return polar(r, at);
 }
 
+// 盤外に落ちた投の目印の位置。狙いの方向のダブルの外側で、ブル狙いは真下
+function missPoint(aim) {
+  if (aim === 'SB' || aim === 'DB') return { x: 0, y: R.label - 4 };
+  return polar(R.label - 4, BOARD_ORDER.indexOf(Number(aim.slice(1))) * 18);
+}
+
 /**
  * 入力用の盤面。キーボードでは Tab で盤面に入り、矢印キーで移動して Enter で入力する。
  */
@@ -144,16 +150,38 @@ export function createBoard(container, rules, onPick) {
 
   container.replaceChildren(root);
 
+  const addMarker = ({ x, y }, numbers) => overlay.append(marker(x, y, numbers.join('·'), 10 + numbers.length * 4));
+  // ブルが 1 つの盤では SB と DB を同じ場所に描く
+  const place = (seg) => (single && seg === 'SB' ? 'DB' : seg);
+
   return {
+    /** 実践の投。着弾に番号を置き、狙いと違えば狙いを破線の輪で示す */
+    showThrows(throws) {
+      overlay.replaceChildren();
+      const hits = new Map();
+      const aims = new Set();
+      throws.forEach(({ aim, hit }, i) => {
+        if (place(aim) !== place(hit)) aims.add(place(aim));
+        const at = hit === 'MISS' ? missPoint(aim) : center(place(hit));
+        const key = `${at.x.toFixed(1)},${at.y.toFixed(1)}`;
+        if (!hits.has(key)) hits.set(key, { at, numbers: [] });
+        hits.get(key).numbers.push(i + 1);
+      });
+      for (const seg of aims) {
+        const { x, y } = center(seg);
+        overlay.append(
+          svg('circle', { cx: x, cy: y, r: 17, class: 'aim-ring-edge' }),
+          svg('circle', { cx: x, cy: y, r: 17, class: 'aim-ring' }),
+        );
+      }
+      for (const { at, numbers } of hits.values()) addMarker(at, numbers);
+    },
     show(route) {
       overlay.replaceChildren();
       // 同じ的を複数回狙うときは 1 つの目印にまとめる
       const numbers = new Map();
       route.forEach((seg, i) => numbers.set(seg, [...(numbers.get(seg) ?? []), i + 1]));
-      for (const [seg, list] of numbers) {
-        const { x, y } = center(seg);
-        overlay.append(marker(x, y, list.join('·'), 10 + list.length * 4));
-      }
+      for (const [seg, list] of numbers) addMarker(center(seg), list);
     },
   };
 }
