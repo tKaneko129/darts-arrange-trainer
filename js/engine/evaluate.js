@@ -419,5 +419,34 @@ export function createEvaluator(rules, hitTable) {
     return evaluation;
   }
 
-  return { canFinish, bestRoutes, evaluate };
+  const finishChance = (score, darts = 3) =>
+    (score > MAX_TURN_SCORE ? 0 : clamp(finishModel.choose(darts, score).value));
+
+  // 実践モードの価値。上がれずに終わったら、相手が次に上がらない確率 x 自分が次に上がる確率
+  const matchModels = new Map();
+  function matchModel(start, opponentChance) {
+    const key = `${start}|${opponentChance}`;
+    let model = matchModels.get(key);
+    if (!model) {
+      const end = (r) => (1 - opponentChance) * turnValue(r);
+      model = createModel(end, end(start));
+      matchModels.set(key, model);
+    }
+    return model;
+  }
+
+  // 狙い aim で、accept が真になる的に入る確率
+  const hitProb = (aim, accept) => clamp(rows[segIndex.get(aim)]
+    .reduce((total, p, s) => total + (accept(segments[s]) ? p : 0), 0));
+
+  function choices(darts, remaining, { start, opponentChance }) {
+    const values = matchModel(start, opponentChance).after(darts, remaining);
+    const finishes = finishModel.after(darts, remaining);
+    const sum = (row, list) => row.reduce((total, p, s) => total + p * list[s], 0);
+    return candidates
+      .map((t) => ({ seg: targets[t], value: sum(rows[t], values), finishProb: clamp(sum(rows[t], finishes)) }))
+      .sort((a, b) => b.value - a.value);
+  }
+
+  return { canFinish, bestRoutes, evaluate, finishChance, hitProb, choices };
 }

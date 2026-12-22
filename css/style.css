@@ -42,8 +42,10 @@ button, summary, label { touch-action: manipulation; }
 .btn:hover:not(:disabled) { background: var(--surface); }
 .btn-primary { background: var(--green); border-color: var(--green); color: #fff; }
 .btn-primary:hover:not(:disabled) { background: #1d6342; }
+.btn-match { background: var(--red); border-color: var(--red); color: #fff; }
+.btn-match:hover:not(:disabled) { background: #a4332a; }
 .btn:disabled { opacity: .45; cursor: default; }
-.btn-primary:disabled { background: transparent; border-color: var(--line); color: var(--chalk); }
+.btn-primary:disabled, .btn-match:disabled { background: transparent; border-color: var(--line); color: var(--chalk); }
 .btn-block { display: block; width: 100%; }
 .btn-quiet { min-height: 44px; border-color: transparent; color: var(--muted); font-weight: 400; text-decoration: underline; }
 fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
@@ -72,7 +74,9 @@ legend { padding: 0; font-size: .875rem; color: var(--muted); margin-bottom: 2px
 .field-row .seg label { flex: 1 1 auto; }
 .field-row .seg span { padding: 0 4px; font-size: .875rem; }
 .field-row-rules .seg span { padding: 0 3px; font-size: .8125rem; }
-#start { margin-top: 16px; min-height: 56px; font-size: 1.125rem; }
+#start, #start-match { min-height: 56px; font-size: 1.125rem; }
+#start { margin-top: 16px; }
+#start-match { margin-top: 8px; }
 .help { margin-top: 8px; color: var(--muted); font-size: .875rem; }
 .help summary { min-height: 44px; display: flex; align-items: center; gap: 8px; cursor: pointer; text-decoration: underline; }
 .help h2 { color: var(--chalk); margin-top: 12px; }
@@ -102,6 +106,16 @@ legend { padding: 0; font-size: .875rem; color: var(--muted); margin-bottom: 2px
 .score-from { grid-column: 3; white-space: nowrap; font-size: .875rem; font-weight: 400; color: var(--muted); }
 .score-label { text-align: right; white-space: nowrap; font-size: .875rem; font-weight: 400; color: var(--muted); }
 .score { font-size: clamp(4.5rem, min(30vw, 16vh), 7.5rem); font-weight: 800; line-height: .9; letter-spacing: -.02em; }
+/* 実践モード */
+#screen-question.is-match .q-bar { border-bottom: 2px solid var(--red); }
+.opponent {
+  display: flex; flex-wrap: wrap; justify-content: center; align-items: baseline; column-gap: 12px;
+  margin-top: 4px; padding: 2px 8px; border-left: 3px solid var(--red); background: var(--surface);
+  font-size: .8125rem; line-height: 1.35;
+}
+.opponent strong { font-size: .9375rem; white-space: nowrap; }
+.slot-aim { display: block; font-size: .75rem; color: var(--muted); min-height: 16px; line-height: 16px; }
+.q-actions [hidden] + .btn { grid-column: 1 / -1; }
 .slots { grid-area: slots; display: flex; gap: 6px; margin: 0; padding: 0; list-style: none; }
 .slot { flex: 1 1 0; min-width: 0; text-align: center; border-bottom: 2px solid var(--line); padding-bottom: 2px; line-height: 1.3; }
 .slot-seg { display: block; font-size: 1.25rem; font-weight: 700; min-height: 26px; }
@@ -137,6 +151,8 @@ legend { padding: 0; font-size: .875rem; color: var(--muted); margin-bottom: 2px
 .marker { pointer-events: none; }
 .marker circle { fill: var(--brass); stroke: var(--ink); stroke-width: 2; }
 .marker text { fill: var(--ink); font-size: 16px; font-weight: 800; }
+.aim-ring { fill: none; stroke: var(--brass); stroke-width: 2.5; stroke-dasharray: 5 4; pointer-events: none; }
+.aim-ring-edge { fill: none; stroke: var(--ink); stroke-width: 5; pointer-events: none; }
 
 /* evaluation and history */
 /* 次の問題へすぐ進めるよう、操作は上端に残す */
@@ -187,13 +203,21 @@ legend { padding: 0; font-size: .875rem; color: var(--muted); margin-bottom: 2px
 .stats div { display: flex; flex-direction: column-reverse; justify-content: flex-end; border-bottom: 2px solid var(--line); padding-bottom: 4px; }
 .stats dt { color: var(--muted); font-size: .75rem; }
 .stats dd { margin: 0; font-size: 1.75rem; font-weight: 800; line-height: 1.3; }
+.is-match .eval-actions { border-bottom: 2px solid var(--red); }
+.situation { margin: 4px 0 0; font-size: .8125rem; font-weight: 700; color: var(--brass); }
+.best-targets { margin: 4px 0 0; font-size: .8125rem; color: var(--muted); }
+.mode-tag { display: inline-block; margin-right: 6px; padding: 0 5px; border-radius: 3px; background: var(--green); color: #fff; font-weight: 700; }
+.is-match .mode-tag, .mode-tag.is-match { background: var(--red); }
+.mode-title { border-bottom: 0; border-left: 4px solid var(--green); padding: 0 0 0 8px; }
+.mode-title.is-match { border-color: var(--red); }
 .record {
-  width: 100%; min-height: 44px; padding: 8px 0;
+  width: 100%; min-height: 44px; padding: 8px 0 8px 8px;
   display: grid; grid-template-columns: 3em minmax(0, 1fr) auto; gap: 0 10px; align-items: center;
-  border: 0; border-bottom: 1px dashed var(--line); background: transparent;
+  border: 0; border-bottom: 1px dashed var(--line); border-left: 4px solid var(--green); background: transparent;
   color: inherit; font: inherit; text-align: left; cursor: pointer;
 }
 .record:hover { background: var(--surface); }
+.record.is-match { border-left-color: var(--red); }
 .record-score { grid-row: span 2; font-size: 1.5rem; font-weight: 800; }
 .record-route { font-weight: 700; overflow-wrap: anywhere; }
 .record-percent { grid-row: span 2; font-size: 1.125rem; font-weight: 700; text-align: right; }
@@ -213,6 +237,12 @@ legend { padding: 0; font-size: .875rem; color: var(--muted); margin-bottom: 2px
     column-gap: 32px; row-gap: 16px;
     padding: 12px 24px 24px;
   }
+}
+
+/* 背の低い端末の実践では、相手の欄の分だけ詰めてキーパッドを全部見せる */
+@media (max-width: 899px) and (max-height: 620px) {
+  .is-match:has(#keypad:not([hidden])) .score { font-size: 3rem; }
+  .is-match .keypad-grid .btn { min-height: 40px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

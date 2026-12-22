@@ -1,5 +1,5 @@
 // 回答履歴の保存と集計。DOM には触れない。形式は doc/spec.md の「履歴」。
-import { FLIGHTS, listTargets, validateRoute } from '../engine/index.js';
+import { FLIGHTS, applyDart, listTargets, validateRoute } from '../engine/index.js';
 
 const KEY = 'arrange-lab:history:v1';
 const LIMIT = 1000;
@@ -10,15 +10,44 @@ const REVIEW_BELOW = 80;
 
 const isInteger = (value, min, max) => Number.isInteger(value) && value >= min && value <= max;
 
+/**
+ * 実践の投を順に適用する。ちょうど 1 ターン(上がり・バースト・3 投目で終わる)でなければ null
+ * @returns {{status:'finish'|'bust'|'continue', remaining:number}|null} バーストの remaining は開始時の点数
+ */
+export function replayTurn(score, throws, rules) {
+  if (!Array.isArray(throws) || !throws.length || throws.length > 3) return null;
+  const targets = listTargets(rules);
+  let remaining = score;
+  let status = 'continue';
+  for (const item of throws) {
+    if (status !== 'continue' || !targets.includes(item?.aim)) return null;
+    if (item.hit !== 'MISS' && !targets.includes(item.hit)) return null;
+    const result = applyDart(remaining, item.hit, rules);
+    status = result.status;
+    remaining = status === 'bust' ? score : result.remaining;
+  }
+  if (status === 'continue' && throws.length < 3) return null;
+  return { status, remaining };
+}
+
 /** 正しい形なら必要な項目だけを写して返し、そうでなければ null */
 function normalize(item) {
   if (!item || typeof item !== 'object') return null;
-  const { t, score, darts, out, bull, flight, route, percent, pass, hint } = item;
+  // mode のない記録は練習
+  const { t, score, darts, out, bull, flight, route, percent, pass, hint, mode = 'practice' } = item;
   // 8.64e15 は Date で扱える上限
   if (!isInteger(t, 0, 8.64e15) || !isInteger(darts, 1, 3) || !isInteger(score, 1, 60 * darts)) return null;
   if (!OUTS.includes(out) || !BULLS.includes(bull) || !Object.keys(FLIGHTS).includes(flight)) return null;
   if (typeof pass !== 'boolean' || typeof hint !== 'boolean') return null;
   if (!Array.isArray(route) || !route.every((seg) => typeof seg === 'string')) return null;
+  const record = { t, score, darts, out, bull, flight, route: route.slice(), percent, pass, hint, mode };
+  if (mode === 'match') {
+    const { opponent, throws } = item;
+    if (darts !== 3 || route.length || pass || hint || !isInteger(percent, 0, 100)) return null;
+    if (!isInteger(opponent, 2, 260) || !replayTurn(score, throws, { out, bull })) return null;
+    return { ...record, opponent, throws: throws.map(({ aim, hit }) => ({ aim, hit })) };
+  }
+  if (mode !== 'practice') return null;
   if (pass) {
     if (route.length || percent !== null) return null;
   } else {
@@ -30,7 +59,7 @@ function normalize(item) {
       if (percent !== 0 || !route.length || route.length > darts || !route.every((seg) => targets.includes(seg))) return null;
     }
   }
-  return { t, score, darts, out, bull, flight, route: route.slice(), percent, pass, hint };
+  return record;
 }
 
 // localStorage は参照するだけで例外になることがあるので、呼び出し側の try の中で解決する
@@ -92,12 +121,13 @@ export function summarize(records) {
   };
 }
 
-/** 条件ごとの最新の回答のうち、復習が必要なもの。新しい順 */
+/** 練習の条件ごとの最新の回答のうち、復習が必要なもの。新しい順 */
 export function reviewQueue(records) {
   const seen = new Set();
   const queue = [];
   for (let i = records.length - 1; i >= 0; i--) {
     const r = records[i];
+    if (r.mode === 'match') continue;
     const key = [r.score, r.darts, r.out, r.bull, r.flight].join('|');
     if (seen.has(key)) continue;
     seen.add(key);

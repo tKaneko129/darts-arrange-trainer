@@ -5,3 +5,4 @@ export { FLIGHTS, buildHitTable } from './accuracy.js';
 export { createEvaluator, grade, leaveLabel } from './evaluate.js';
 export { buildComments, buildBestReasons, explainBest, pct, leavePoints } from './comments.js';
 export { RANGES, createQuiz } from './quiz.js';
+export { buildMatchComments, createOpponent, describeOpponent, judgeTurn, throwDart } from './match.js';

@@ -10,8 +10,8 @@
 ```
 index.html
 css/style.css
-js/engine/  board.js rules.js accuracy.js evaluate.js comments.js quiz.js index.js
-js/ui/      main.js state.js history.js attempt.js board-view.js keypad-view.js screens.js
+js/engine/  board.js rules.js accuracy.js evaluate.js comments.js quiz.js match.js index.js
+js/ui/      main.js state.js history.js attempt.js board-view.js keypad-view.js screens.js match-view.js
 tests/      run.js  *.test.js
 doc/
 ```
@@ -51,6 +51,10 @@ createEvaluator(rules, hitTable)    // 内部でメモ化したオブジェク�
   .canFinish(score, darts = 3)      // 理論上上がれるか
   .bestRoutes(score, { darts = 3, limit = 3 })  // [{ route, percent, finishProb }] 良い順
   .evaluate(score, route, { darts = 3 })        // Evaluation
+  .finishChance(score, darts = 3)   // 最善を選び続けて、そのターンに上がれる確率。180 超は 0
+  .hitProb(aim, accept)             // 着弾が accept(seg) を満たす確率
+  .choices(darts, remaining, { start, opponentChance })
+    // その 1 投の的の比較 [{ seg, value, finishProb }] 価値の高い順。start はターン開始時の点数
 grade(percent)         // { rank:'S'|'A'|'B'|'C'|'D', label }
 leaveLabel(score)      // '良い'|'普通'|'悪い'
 
@@ -67,6 +71,34 @@ RANGES                 // [{ id, label, min, max }]
 createQuiz({ evaluator, range, count, darts = 3, rng = Math.random, avoid })
   // count 省略時は範囲の点数を一巡分。avoid は 1 問目に置かない点数(前の一巡の最後)
   // [{ score, darts }]  範囲の点数が足りる限り重複なし。足りなければ一巡後に繰り返す
+```
+
+```js
+// match.js 実践モード。evaluator は createEvaluator の戻り値
+throwDart(hitTable, aim, rng = Math.random)   // 着弾セグメント(MISS もある)
+createOpponent(evaluator, rng = Math.random)  // 相手の残り点数
+describeOpponent(evaluator, score)            // { score, chance, label }
+judgeTurn(evaluator, rules, { score, opponent, throws })   // MatchEvaluation。throws は [{ aim, hit }]
+buildMatchComments(evaluation)                // 日本語の短い解説 string[]
+
+// MatchEvaluation
+{
+  ok, reason,              // ok=false(途中・終わった後の投・不明な的)のときは以下なし
+  score, darts, percent, grade,
+  finished, bust, remaining,        // ターン後の残り。バーストは開始時の点数、上がりは 0
+  planChoice, keepChoice, switchChoice,   // 役割ごとの判断の点 0〜1。該当する投がなければ null
+  finishChance,                     // 1 投目の前に、最善を選び続けて上がれる確率
+  leaveChance,                      // 残った点数で次に上がる確率。上がりは null
+  opponent: { score, chance, label },
+  steps: [{ role,                   // 'plan' 1 投目 / 'switch' 直前の投が外れた / 'keep' 直前の投が狙いどおり
+            weight,                 // % での重み
+            aim, hit, before, after, status, onTarget, hitProb, choice,
+            finishProb,             // その的を狙い、以後最善で、このターンに上がれる確率
+            nextChance,             // このターンで上がれず次のターンで上がる見込み。最後の 1 投か、もう上がれないときだけ。他は null
+            situation,              // 求められる判断 { side:'setup'|'attack'|'leave', attack, leave }。大差ない投は null
+            best: [{ seg, choice, finishProb, nextChance }] }],   // 良い的の上位 3 つ
+  bullAsOne
+}
 ```
 
 ```js
@@ -108,7 +140,8 @@ DOM に触れず、`storage` を引数で受け取る(省略時は `localStorage
 loadHistory(storage)             // Record[] 古い順。検証済み。失敗時は []
 appendHistory(record, storage)   // 保存できたら true
 clearHistory(storage)            // 消せたら true
-summarize(records)               // { total, scored, average, recentAverage }  平均は対象がなければ null
+summarize(records)               // { total, scored, average, recentAverage }  平均は対象がなければ null。モードで絞ってから渡す
+replayTurn(score, throws, rules) // 実践の 1 ターンの結果 { status, remaining }。完結したターンでなければ null
 reviewQueue(records)             // 復習対象の Record[] 新しい順
 ```
 

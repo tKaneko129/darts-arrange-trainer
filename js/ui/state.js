@@ -59,6 +59,10 @@ export function longName(seg, rules) {
 
 export const routeText = (route, rules) => route.map((seg) => shortName(seg, rules)).join(' → ');
 
+/** 実践のターンの結果。status は applyDart と同じ */
+export const resultText = ({ status, remaining }) =>
+  (status === 'finish' ? '上がり' : status === 'bust' ? 'バースト' : `残り${remaining}`);
+
 /** 要素を作る。文字列は textContent になる */
 export function el(tag, props = {}, ...children) {
   const node = document.createElement(tag);
