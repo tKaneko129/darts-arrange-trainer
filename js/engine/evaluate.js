@@ -435,6 +435,26 @@ export function createEvaluator(rules, hitTable) {
     return model;
   }
 
+  // 価値が最善の選び方を続けたときに、このターンで上がれず次のターンで上がる確率
+  const nextCaches = new Map();
+  function nextAfter(start, opponentChance, darts, remaining) {
+    const model = matchModel(start, opponentChance);
+    const key = `${start}|${opponentChance}`;
+    if (!nextCaches.has(key)) nextCaches.set(key, new Map());
+    const cache = nextCaches.get(key);
+    const after = (k, r) => outcomesAt(r).map((o) => (o.status === 'finish' ? 0
+      : o.status === 'bust' ? turnValue(start) : k === 1 ? turnValue(o.remaining) : next(k - 1, o.remaining)));
+    const next = (k, r) => {
+      const id = r * 16 + k;
+      if (!cache.has(id)) {
+        const row = rows[model.choose(k, r).target];
+        cache.set(id, after(k, r).reduce((total, v, s) => total + row[s] * v, 0));
+      }
+      return cache.get(id);
+    };
+    return after(darts, remaining);
+  }
+
   // 狙い aim で、accept が真になる的に入る確率
   const hitProb = (aim, accept) => clamp(rows[segIndex.get(aim)]
     .reduce((total, p, s) => total + (accept(segments[s]) ? p : 0), 0));
@@ -442,9 +462,29 @@ export function createEvaluator(rules, hitTable) {
   function choices(darts, remaining, { start, opponentChance }) {
     const values = matchModel(start, opponentChance).after(darts, remaining);
     const finishes = finishModel.after(darts, remaining);
+    const nexts = nextAfter(start, opponentChance, darts, remaining);
+    const outcomes = outcomesAt(remaining);
     const sum = (row, list) => row.reduce((total, p, s) => total + p * list[s], 0);
     return candidates
-      .map((t) => ({ seg: targets[t], value: sum(rows[t], values), finishProb: clamp(sum(rows[t], finishes)) }))
+      .map((t) => {
+        const value = sum(rows[t], values);
+        const next = sum(rows[t], nexts);
+        const finish = clamp(value - (1 - opponentChance) * next);
+        const hit = rows[t].reduce((total, p, s) => total + (isHit(outcomes, t, s) ? p : 0), 0);
+        const missed = rows[t].reduce((total, p, s) => total + (isHit(outcomes, t, s) ? 0 : p * values[s]), 0);
+        return {
+          seg: targets[t],
+          value,
+          finishProb: clamp(sum(rows[t], finishes)),
+          finish,
+          // 上がれなかったときに、次のターンで上がれる確率。ほぼ必ず上がれるなら null
+          leave: finish < 0.98 ? clamp(next / (1 - finish)) : null,
+          hit: clamp(hit),
+          // 狙いどおりに入った後と、外れた後の価値
+          hitValue: hit > 1e-9 ? clamp((value - missed) / hit) : 0,
+          missValue: hit < 0.98 ? clamp(missed / (1 - hit)) : null,
+        };
+      })
       .sort((a, b) => b.value - a.value);
   }
 

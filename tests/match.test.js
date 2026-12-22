@@ -89,15 +89,15 @@ test('judgeTurn matches the definition', () => {
   [[3, 32, 'S16'], [2, 24, 'D12'], [1, 24, 'S4']].forEach(([k, r, t], i) => {
     close(e.steps[i].choice, ref.choice(32, 40, k, r, t), 1e-9, t);
   });
-  // 1 投目は S8 に外れて切り替え、2 投目も外れて切り替え
-  equal(e.steps.map((x) => [x.role, x.weight]), [['plan', 1], ['switch', 2], ['switch', 2]]);
   const [a, b, c] = e.steps.map((x) => x.choice);
-  close(e.planChoice, a, 1e-12);
-  close(e.switchChoice, (b + c) / 2, 1e-12);
-  equal(e.keepChoice, null);
   close(e.leaveChance, ref.next(20), 1e-9);
   close(e.opponent.chance, ref.next(40), 1e-9);
-  equal(e.percent, Math.round(100 * (a + 2 * b + 2 * c) / 5));
+  const axes = Object.fromEntries(e.axes.map((x) => [x.id, x.score]));
+  equal(Object.keys(axes), ['situation', 'plan', 'aim', 'adjust', 'leave']);
+  close(axes.plan, a, 1e-12);
+  close(axes.adjust, (b + c) / 2, 1e-12);
+  assert(Object.values(axes).every((x) => x >= 0 && x <= 1));
+  equal(e.percent, Math.round(20 * Object.values(axes).reduce((sum, x) => sum + x, 0)));
 });
 
 test('best choices score 100 whatever the darts do', () => {
@@ -119,10 +119,11 @@ test('best choices score 100 whatever the darts do', () => {
       }
       const e = judgeTurn(s.ev, s.rules, { score, opponent, throws });
       equal(e.percent, 100);
+      equal(e.axes.map((x) => x.score), e.axes.map((x) => (x.id === 'adjust' && throws.length === 1 ? null : 1)));
       if (status === 'finish') equal([e.finished, e.remaining, e.leaveChance], [true, 0, null]);
       if (status === 'bust') equal([e.bust, e.remaining], [true, score]);
       const comments = buildMatchComments(e);
-      assert(comments.length >= 2 && comments.length <= 5 && comments.every((c) => !/NaN|undefined|null/.test(c)), comments.join(' / '));
+      assert(comments.length === 1 + throws.length && comments.every((c) => !/NaN|undefined|null/.test(c)), comments.join(' / '));
     }
   }
 });
@@ -153,13 +154,49 @@ test('situation tells whether to attack or to leave', () => {
   equal(judgeTurn(ev, rules, { score: 40, opponent: 250, throws: T(['D20']) }).steps[0].situation, null);
 });
 
+test('each axis reacts to its own mistake', () => {
+  const { ev, rules } = setup('double', 'separate', 'SA');
+  const axesOf = (score, opponent, throws) => {
+    const e = judgeTurn(ev, rules, { score, opponent, throws });
+    return Object.fromEntries(e.axes.map((x) => [x.id, x.score]));
+  };
+  // 残り 40 で T20 は、入るとバーストする的。S20 に外れても続けられるので、狙いが一番下がる
+  const reckless = axesOf(40, 250, T(['T20']));
+  assert(reckless.aim < 0.7 && reckless.adjust === null
+    && ['situation', 'plan', 'leave'].every((id) => reckless[id] > reckless.aim), JSON.stringify(reckless));
+  // 最後の 1 投だけが違うとき、計画は変わらない
+  const last = (opponent, aim) => axesOf(90, opponent, T(['S20'], ['S20'], [aim, 'S10']));
+  const [attack, keep] = [last(250, 'DB'), last(250, 'S10')];
+  equal(attack.plan, keep.plan);
+  assert(attack.leave < keep.leave && attack.adjust < keep.adjust, JSON.stringify([attack, keep]));
+  // 相手が上がりそうなら、上がりにいかないと戦況分析が下がる
+  assert(last(40, 'S10').situation < last(40, 'DB').situation);
+});
+
+test('the leave probability matches its definition', () => {
+  const s = setup('double', 'separate', 'BB');
+  const ref = reference(s);
+  // 最後の 1 投: 上がれなかった着弾だけで、次に上がる確率を平均する
+  const { leave, finish, hit, hitValue, missValue, value } = s.ev.choices(1, 40, { start: 60, opponentChance: 0.3 }).find((c) => c.seg === 'D20');
+  let next = 0;
+  let finished = 0;
+  for (const [seg, p] of Object.entries(s.table.rows.D20)) {
+    const o = applyDart(40, seg, s.rules);
+    if (o.status === 'finish') finished += p;
+    else next += p * ref.next(o.status === 'bust' ? 60 : o.remaining);
+  }
+  close(finish, finished, 1e-9);
+  close(leave, next / (1 - finished), 1e-9);
+  close(hit * hitValue + (1 - hit) * missValue, value, 1e-9);
+});
+
 test('only the aims count, not where the last dart lands', () => {
   const { ev, rules } = setup('double', 'separate', 'BB');
   const turn = (hit) => judgeTurn(ev, rules, { score: 60, opponent: 45, throws: T(['S20', 'S5'], ['S15'], ['D20', hit]) });
   const [finish, miss, bust] = [turn('D20'), turn('MISS'), turn('T20')];
   equal([finish.finished, miss.finished, bust.bust], [true, false, true]);
   equal([miss.percent, bust.percent], [finish.percent, finish.percent]);
-  equal(finish.steps.map((s) => s.role), ['plan', 'switch', 'keep']);
+  equal(finish.steps.map((s) => s.onTarget), [false, true, true]);
 });
 
 test('a turn that can no longer finish is judged by what it leaves', () => {
@@ -172,7 +209,6 @@ test('a turn that can no longer finish is judged by what it leaves', () => {
   const probe = play('T20', 'S19');
   const plan = play(probe.steps[1].best[0].seg, probe.steps[2].best[0].seg);
   equal(plan.steps.slice(1).map((x) => [x.situation.side, x.choice]), [['setup', 1], ['setup', 1]]);
-  equal(plan.steps[1].role, 'switch');
   const poor = play('S1', 'S2');
   assert(poor.percent < plan.percent);
   // 最後の 1 投の見込みは、着弾ごとの「次に上がる確率」の平均

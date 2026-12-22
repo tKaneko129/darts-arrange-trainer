@@ -171,11 +171,24 @@ legend { padding: 0; font-size: .875rem; color: var(--muted); margin-bottom: 2px
 .fail-reason { margin-top: 8px; font-weight: 700; }
 .throw-mark { color: var(--brass); }
 .kicker { color: var(--muted); font-size: .875rem; }
-.verdict { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 16px; margin-top: 4px; }
-.percent { font-size: 5rem; font-weight: 800; line-height: 1.1; }
-.percent small { font-size: 2rem; margin-left: 2px; }
-.rank { font-size: 1.25rem; font-weight: 700; }
-.verdict-label { flex-basis: 100%; }
+.verdict { display: flex; align-items: center; column-gap: 16px; margin: 4px 0; }
+.rank { font-size: 6.5rem; font-weight: 800; line-height: .95; color: var(--brass); }
+.verdict-side { display: grid; line-height: 1.3; }
+.percent { font-size: 1.75rem; font-weight: 800; }
+.verdict-sub { font-size: 1rem; font-weight: 700; color: var(--muted); }
+.verdict-label { font-size: 1.25rem; font-weight: 700; }
+.radar { max-width: 420px; margin: 4px auto 0; }
+.radar svg { display: block; width: 100%; height: auto; }
+.radar-ring { fill: none; stroke: var(--line); stroke-width: 1; }
+.radar-ring.is-outer { fill: var(--ground-deep); fill-opacity: .55; stroke: var(--muted); stroke-width: 1.5; }
+.radar-spoke { stroke: var(--line); stroke-width: 1; }
+.radar-area { fill: var(--brass); fill-opacity: .32; stroke: var(--brass); stroke-width: 2.5; stroke-linejoin: round; }
+.radar-dot { fill: var(--brass); stroke: var(--ink); stroke-width: 1.5; }
+.radar-label { fill: var(--muted); font-size: 13px; }
+.radar-score { fill: var(--chalk); font-size: 18px; font-weight: 800; }
+.axis-help dl { margin: 0; }
+.axis-help dt { color: var(--chalk); font-weight: 700; margin-top: 6px; }
+.axis-help dd { margin: 0; }
 .route-line { font-size: 1.375rem; font-weight: 700; }
 .metrics { margin: 0 0 14px; }
 .metrics div { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 6px 0; border-bottom: 1px dashed var(--line); }

@@ -11,7 +11,7 @@
 index.html
 css/style.css
 js/engine/  board.js rules.js accuracy.js evaluate.js comments.js quiz.js match.js index.js
-js/ui/      main.js state.js history.js attempt.js board-view.js keypad-view.js screens.js match-view.js
+js/ui/      main.js state.js history.js attempt.js board-view.js keypad-view.js screens.js match-view.js radar-view.js
 tests/      run.js  *.test.js
 doc/
 ```
@@ -57,7 +57,11 @@ createEvaluator(rules, hitTable)    // 内部でメモ化したオブジェク�
   .finishChance(score, darts = 3)   // 最善を選び続けて、そのターンに上がれる確率。180 超は 0
   .hitProb(aim, accept)             // 着弾が accept(seg) を満たす確率
   .choices(darts, remaining, { start, opponentChance })
-    // その 1 投の的の比較 [{ seg, value, finishProb }] 価値の高い順。start はターン開始時の点数
+    // その 1 投の的の比較。価値の高い順。start はターン開始時の点数
+    // [{ seg, value, finishProb,
+    //    finish, leave,            以後 value の最善に従うときの、このターンで上がる確率と、上がれなければ次に上がる確率
+    //    hit, hitValue, missValue  的に入る確率と、入った後・外れた後の価値 }]
+    // leave は finish、missValue は hit がほぼ 1 のとき null
 grade(percent)         // { rank:'S'|'A'|'B'|'C'|'D', label }
 leaveLabel(score)      // '良い'|'普通'|'悪い'
 
@@ -89,12 +93,11 @@ buildMatchComments(evaluation)                // 日本語の短い解説 string
   ok, reason,              // ok=false(途中・終わった後の投・不明な的)のときは以下なし
   score, darts, percent, grade,
   finished, bust, remaining,        // ターン後の残り。バーストは開始時の点数、上がりは 0
-  planChoice, keepChoice, switchChoice,   // 役割ごとの判断の点 0〜1。該当する投がなければ null
   finishChance,                     // 1 投目の前に、最善を選び続けて上がれる確率
   leaveChance,                      // 残った点数で次に上がる確率。上がりは null
   opponent: { score, chance, label },
-  steps: [{ role,                   // 'plan' 1 投目 / 'switch' 直前の投が外れた / 'keep' 直前の投が狙いどおり
-            weight,                 // % での重み
+  axes: [{ id, label, score }],           // 5 軸 0〜1。採点しない軸は null。画面の並び順
+  steps: [{ aspects,                // { situation, aim, leave } この投の 3 軸
             aim, hit, before, after, status, onTarget, hitProb, choice,
             finishProb,             // その的を狙い、以後最善で、このターンに上がれる確率
             nextChance,             // このターンで上がれず次のターンで上がる見込み。最後の 1 投か、もう上がれないときだけ。他は null

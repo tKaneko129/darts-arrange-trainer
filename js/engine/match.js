@@ -5,8 +5,6 @@ import { pct } from './comments.js';
 
 const DARTS = 3;
 const CHOICE_POWER = 4;
-// 外した後に狙いを決め直した投の重み。ほかの投は 1
-const SWITCH_WEIGHT = 2;
 const BEST_COUNT = 3;
 // 相手しだいで正解が変わるとみなす、2 つの的の点数差
 const SITUATION_GAP = 0.05;
@@ -68,6 +66,24 @@ function situationOf(evaluator, darts, remaining, start, list) {
   return { side: now(attack.seg) >= now(leave.seg) ? 'attack' : 'leave', attack: attack.seg, leave: leave.seg };
 }
 
+// 5 軸。どの投も最善なら全部 1 になるよう、その場の最善の的との比で見る。並びは画面の五角形の順
+const AXES = [['situation', '戦況分析'], ['plan', '計画'], ['aim', '狙い'], ['adjust', '着弾後の判断'], ['leave', '残し方']];
+// 判断の点の差がこの幅に収まる的どうしは、ほぼ同じ価値とみなして軸の減点を和らげる
+const TIE_BAND = 0.1;
+const ratio = (mine, best, power) => (mine === null || best === null || best <= 1e-9 ? 1 : Math.min(1, mine / best) ** power);
+const mean = (list) => (list.length ? list.reduce((sum, v) => sum + v, 0) / list.length : null);
+
+/** 1 投ごとに見る 3 軸(戦況分析・狙い・残し方)。mine と best は choices の要素 */
+function aspectsOf(mine, best, choice, opponentChance) {
+  const soften = Math.min(1, (1 - choice) / TIE_BAND);
+  const leave = ratio(mine.leave, best.leave, 4);
+  // 相手が上がりそうなほど、残し方より上がることを重く見る。もう上がれなければ残し方だけ
+  const weight = 1 - opponentChance;
+  const situation = best.finish > 1e-6 ? (ratio(mine.finish, best.finish, 1) + weight * leave) / (1 + weight) : leave;
+  const aim = ratio(mine.hit, best.hit, 0.5) * ratio(mine.hitValue, best.hitValue, 2) * ratio(mine.missValue, best.missValue, 4);
+  return { situation: situation ** soften, aim: aim ** soften, leave: leave ** soften };
+}
+
 const isBull = (seg) => seg === 'SB' || seg === 'DB';
 
 /**
@@ -102,11 +118,7 @@ export function judgeTurn(evaluator, rules, { score, opponent, throws }) {
     // このターンで上がれずに、次のターンで上がる見込み。以後の投で上がり方が変わるときは求めない
     const nextChance = ({ value, finishProb }) => (left === 1 || list.every((item) => item.finishProb <= 0)
       ? Math.max(0, value - finishProb) / (1 - rival.chance) : null);
-    const previous = steps[steps.length - 1];
-    const role = !previous ? 'plan' : previous.onTarget ? 'keep' : 'switch';
     steps.push({
-      role,
-      weight: role === 'switch' ? SWITCH_WEIGHT : 1,
       aim,
       hit,
       before: remaining,
@@ -115,6 +127,7 @@ export function judgeTurn(evaluator, rules, { score, opponent, throws }) {
       onTarget: matches(hit),
       hitProb: evaluator.hitProb(aim, matches),
       choice: points(mine.value),
+      aspects: aspectsOf(mine, list[0], points(mine.value), rival.chance),
       finishProb: mine.finishProb,
       nextChance: nextChance(mine),
       situation: situationOf(evaluator, left, remaining, score, list),
@@ -128,11 +141,14 @@ export function judgeTurn(evaluator, rules, { score, opponent, throws }) {
   if (!steps.length || (status === 'continue' && steps.length < DARTS)) return fail('incomplete');
 
   const finished = status === 'finish';
-  // 着弾の運、上がれたかどうか、残った点数は % に入れない
-  const average = (list) => (list.length
-    ? list.reduce((sum, s) => sum + s.weight * s.choice, 0) / list.reduce((sum, s) => sum + s.weight, 0) : null);
-  const byRole = (role) => average(steps.filter((s) => s.role === role));
-  const percent = Math.round(100 * average(steps));
+  // % は 5 軸の平均。着弾の運、上がれたかどうか、残った点数は入れない
+  const scores = {
+    plan: steps[0].choice,
+    adjust: mean(steps.slice(1).map((s) => s.choice)), // 1 投で終わったら null
+  };
+  for (const id of ['situation', 'aim', 'leave']) scores[id] = mean(steps.map((s) => s.aspects[id]));
+  const axes = AXES.map(([id, label]) => ({ id, label, score: scores[id] }));
+  const percent = Math.round(100 * mean(axes.map((a) => a.score).filter((score) => score !== null)));
   return {
     ok: true,
     reason: null,
@@ -140,12 +156,10 @@ export function judgeTurn(evaluator, rules, { score, opponent, throws }) {
     darts: DARTS,
     percent,
     grade: grade(percent),
+    axes,
     finished,
     bust: status === 'bust',
     remaining,
-    planChoice: byRole('plan'),
-    keepChoice: byRole('keep'),
-    switchChoice: byRole('switch'),
     finishChance: evaluator.finishChance(score),
     leaveChance: finished ? null : evaluator.finishChance(remaining),
     opponent: rival,
@@ -170,9 +184,9 @@ function reasonOf(step, best) {
   return differs('nextChance') ? next() : '上がれなかったときに良い数字が残りやすくなります。';
 }
 
-/** 実践の解説 2〜5 件。相手の状況、計画と切り替えの判断、残った点数 */
+/** 実践の解説。相手の状況と、1 投ごとの判断 */
 export function buildMatchComments(evaluation) {
-  const { steps, opponent, finished, bust, remaining, leaveChance, bullAsOne } = evaluation;
+  const { steps, opponent, bullAsOne } = evaluation;
   const name = (seg) => (seg === 'MISS' ? '盤外' : bullAsOne && isBull(seg) ? 'BULL' : seg);
   const comments = [opponent.chance > 0
     ? `相手は残り${opponent.score}で、次に上がる確率は${pct(opponent.chance)}です。`
@@ -180,12 +194,9 @@ export function buildMatchComments(evaluation) {
 
   steps.forEach((step, i) => {
     const good = step.choice >= GOOD_CHOICE;
-    // 狙いどおりに進んだ後の投は、直す点があるときだけ
-    if (step.role === 'keep' && good) return;
     const previous = steps[i - 1];
-    const lead = step.role === 'switch'
-      ? `${i}投目が${name(previous.hit)}に外れて残り${step.before}。`
-      : '';
+    const lead = previous
+      ? `${i}投目は${previous.onTarget ? `狙いどおり${name(previous.hit)}` : `${name(previous.hit)}に外れて`}、残り${step.before}。` : '';
     const scene = step.situation ? SCENES[step.situation.side] : '';
     const [best] = step.best;
     const verdict = good
@@ -193,7 +204,5 @@ export function buildMatchComments(evaluation) {
       : `${i + 1}投目は${name(step.aim)}より${name(best.seg)}が良い判断でした。${reasonOf(step, best)}`;
     comments.push(`${lead}${scene}${verdict}`);
   });
-
-  if (!finished) comments.push(`${bust ? 'バーストして残りは' : '残った'}${remaining}${bust ? 'に戻りました。' : 'は、'}次のターンで上がれる確率が${pct(leaveChance)}の数字です。`);
   return comments;
 }

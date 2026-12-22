@@ -531,9 +531,10 @@ function openDetail(record) {
     withEvaluator(rules, flight, (evaluator) => {
       const evaluation = judgeTurn(evaluator, rules, record);
       if (!evaluation.ok) throw new Error(`judge failed: ${evaluation.reason}`);
-      // 見出しと解説は保存時の値に合わせる
+      // 見出しは保存時の値にし、今の計算と違えばその値を添える
+      const currentPercent = evaluation.percent;
       Object.assign(evaluation, { percent, grade: grade(percent) });
-      renderMatchEvaluation($('screen-evaluation'), { evaluation, rules, flight, context, actions });
+      renderMatchEvaluation($('screen-evaluation'), { evaluation, currentPercent, rules, flight, context, actions });
       showScreen('evaluation');
     });
     return;
