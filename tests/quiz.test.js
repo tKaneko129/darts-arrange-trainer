@@ -31,3 +31,18 @@ test('quiz is deterministic for a seed and empty for an empty pool', () => {
   equal(make(), make());
   equal(createQuiz({ evaluator: evaluator(), range: { min: 171, max: 180 }, count: 5 }), []);
 });
+
+test('quiz without a count is one full round of the pool', () => {
+  const quiz = createQuiz({ evaluator: evaluator(), range: { min: 2, max: 10 }, darts: 1, rng: seeded(5) });
+  equal(quiz.map((q) => q.score).sort((a, b) => a - b), [2, 4, 6, 8, 10]);
+  equal(createQuiz({ evaluator: evaluator(), range: { min: 171, max: 180 } }), []);
+});
+
+test('quiz does not start with the avoided score unless it is the only one', () => {
+  for (let seed = 0; seed < 200; seed++) {
+    const quiz = createQuiz({ evaluator: evaluator(), range: { min: 2, max: 10 }, darts: 1, rng: seeded(seed), avoid: 6 });
+    assert(quiz[0].score !== 6);
+    equal(quiz.length, 5);
+  }
+  equal(createQuiz({ evaluator: evaluator(), range: { min: 2, max: 2 }, darts: 1, avoid: 2 }), [{ score: 2, darts: 1 }]);
+});

@@ -1,0 +1,105 @@
+import { test, assert, equal } from './harness.js';
+import { appendHistory, clearHistory, loadHistory, reviewQueue, summarize } from '../js/ui/history.js';
+
+const KEY = 'arrange-lab:history:v1';
+
+function fake(initial) {
+  const data = new Map(initial === undefined ? [] : [[KEY, initial]]);
+  return {
+    data,
+    getItem: (key) => (data.has(key) ? data.get(key) : null),
+    setItem: (key, value) => { data.set(key, String(value)); },
+    removeItem: (key) => { data.delete(key); },
+  };
+}
+
+const record = (extra = {}) => ({
+  t: 1000, score: 40, darts: 3, out: 'double', bull: 'separate', skill: 'intermediate',
+  route: ['D20'], percent: 100, pass: false, hint: false, ...extra,
+});
+const passed = (extra = {}) => record({ route: [], percent: null, pass: true, ...extra });
+
+test('history round trip and clear', () => {
+  const storage = fake();
+  equal(loadHistory(storage), []);
+  assert(appendHistory(record(), storage));
+  assert(appendHistory(passed({ t: 2000 }), storage));
+  equal(loadHistory(storage), [record(), passed({ t: 2000 })]);
+  assert(clearHistory(storage));
+  equal(loadHistory(storage), []);
+});
+
+test('history ignores corrupt JSON and drops invalid items', () => {
+  for (const text of ['{', '{"a":1}', 'null', '5']) equal(loadHistory(fake(text)), []);
+  const bad = [
+    null, 1, 'x', {}, record({ t: '1' }), record({ t: -1 }), record({ score: 0 }), record({ score: 40.5 }),
+    record({ score: 181 }), record({ darts: 4 }), record({ out: 'x' }), record({ bull: 'x' }),
+    record({ skill: 'toString' }), record({ route: 'D20' }), record({ route: ['X1'] }), record({ route: [] }),
+    record({ route: ['S20'] }), record({ percent: 101 }), record({ percent: -1 }), record({ percent: null }),
+    record({ percent: '50' }), record({ pass: 1 }), record({ hint: null }),
+    passed({ percent: 0 }), passed({ route: ['D20'] }),
+  ];
+  equal(loadHistory(fake(JSON.stringify([...bad, record({ extra: 'x' })]))), [record()]);
+  const storage = fake();
+  assert(!appendHistory(record({ route: ['X1'] }), storage));
+  equal(storage.data.size, 0);
+  const corrupt = fake('{');
+  assert(appendHistory(record(), corrupt));
+  equal(loadHistory(corrupt), [record()]);
+});
+
+test('history keeps the newest 1000', () => {
+  const storage = fake(JSON.stringify(Array.from({ length: 1000 }, (_, i) => record({ t: i }))));
+  assert(appendHistory(record({ t: 1000 }), storage));
+  const list = loadHistory(storage);
+  equal([list.length, list[0].t, list[999].t], [1000, 1, 1000]);
+});
+
+test('history never throws when storage does', () => {
+  const fail = () => { throw new Error('denied'); };
+  const broken = { getItem: fail, setItem: fail, removeItem: fail };
+  equal(loadHistory(broken), []);
+  equal(appendHistory(record(), broken), false);
+  equal(clearHistory(broken), false);
+
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, get: fail });
+  try {
+    equal(loadHistory(), []);
+    equal(appendHistory(record()), false);
+    equal(clearHistory(), false);
+  } finally {
+    if (original) Object.defineProperty(globalThis, 'localStorage', original);
+    else delete globalThis.localStorage;
+  }
+});
+
+test('history keeps old data when the quota is exceeded', () => {
+  const storage = fake(JSON.stringify([record()]));
+  storage.setItem = () => { throw new Error('QuotaExceededError'); };
+  equal(appendHistory(record({ t: 2000 }), storage), false);
+  equal(loadHistory(storage), [record()]);
+});
+
+test('summary excludes passes and uses the recent 20 scored answers', () => {
+  equal(summarize([]), { total: 0, scored: 0, average: null, recentAverage: null });
+  equal(summarize([passed()]), { total: 1, scored: 0, average: null, recentAverage: null });
+  const records = [
+    ...Array.from({ length: 10 }, () => record({ percent: 10 })),
+    ...Array.from({ length: 20 }, () => record({ percent: 70 })),
+    passed(),
+  ];
+  equal(summarize(records), { total: 31, scored: 30, average: 50, recentAverage: 70 });
+});
+
+test('review uses the latest answer per condition, newest first', () => {
+  const records = [
+    record({ t: 1, percent: 10 }),                  // 後で解き直したので対象外
+    record({ t: 2, score: 32, route: ['D16'], percent: 79 }),
+    record({ t: 3, skill: 'beginner', hint: true }),
+    passed({ t: 4, out: 'open' }),
+    record({ t: 5, percent: 80 }),
+    record({ t: 6, bull: 'fat', percent: 0 }),
+  ];
+  equal(reviewQueue(records).map((r) => r.t), [6, 4, 3, 2]);
+});

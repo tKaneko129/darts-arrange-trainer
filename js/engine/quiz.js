@@ -13,26 +13,28 @@ export const RANGES = Object.freeze([
  * @param {object} options
  * @param {{canFinish:(score:number, darts:number)=>boolean}} options.evaluator
  * @param {string|{min:number,max:number}} options.range RANGES の id または要素
- * @param {number} options.count
+ * @param {number} [options.count] 省略時は範囲の点数を一巡分
  * @param {number} [options.darts]
  * @param {() => number} [options.rng] [0,1) の乱数
+ * @param {number} [options.avoid] 1 問目に置かない点数(他に点数がないときを除く)
  * @returns {{score:number, darts:number}[]} 上がれる点数がなければ空配列
  */
-export function createQuiz({ evaluator, range, count, darts = 3, rng = Math.random }) {
+export function createQuiz({ evaluator, range, count, darts = 3, rng = Math.random, avoid }) {
   const bounds = typeof range === 'string' ? RANGES.find((r) => r.id === range) : range;
   if (!bounds) throw new Error(`unknown range: ${range}`);
   const pool = [];
   for (let score = bounds.min; score <= bounds.max; score++) {
     if (evaluator.canFinish(score, darts)) pool.push(score);
   }
+  const total = count ?? pool.length;
   const questions = [];
   let bag = [];
-  while (pool.length > 0 && questions.length < count) {
+  while (pool.length > 0 && questions.length < total) {
     if (bag.length === 0) {
       bag = shuffle(pool.slice(), rng);
       // 周回の境目で同じ点数が続かないようにする
-      const last = questions[questions.length - 1];
-      if (last && bag.length > 1 && bag[bag.length - 1] === last.score) bag.unshift(bag.pop());
+      const previous = questions.length ? questions[questions.length - 1].score : avoid;
+      if (bag.length > 1 && bag[bag.length - 1] === previous) bag.unshift(bag.pop());
     }
     questions.push({ score: bag.pop(), darts });
   }

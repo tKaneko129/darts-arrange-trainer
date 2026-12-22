@@ -13,8 +13,8 @@
 <body>
   <noscript><p class="page">このアプリを使うには JavaScript を有効にしてください。</p></noscript>
   <main>
-    <section id="screen-setup" class="page" aria-labelledby="setup-title">
-      <h1 id="setup-title" tabindex="-1">アレンジラボ</h1>
+    <section id="screen-home" class="page" aria-labelledby="home-title">
+      <h1 id="home-title" tabindex="-1">アレンジラボ</h1>
       <p class="lead">残り点数からの上がりルートを入力すると、良さを%で評価します。</p>
       <form id="setup-form">
         <fieldset class="field">
@@ -40,15 +40,10 @@
           <legend>想定レベル</legend>
           <div class="seg" id="skill-options"></div>
         </fieldset>
-        <fieldset class="field">
-          <legend>問題数</legend>
-          <div class="seg">
-            <label><input type="radio" name="count" value="5"><span>5問</span></label>
-            <label><input type="radio" name="count" value="10"><span>10問</span></label>
-            <label><input type="radio" name="count" value="20"><span>20問</span></label>
-          </div>
-        </fieldset>
         <button type="submit" class="btn btn-primary btn-block" id="start">練習を始める</button>
+        <button type="button" class="btn btn-block history-link" id="open-history">
+          <span>履歴</span><span class="history-summary" id="history-summary"></span>
+        </button>
         <p class="message" id="setup-message" role="status"></p>
       </form>
       <details class="help">
@@ -97,7 +92,7 @@
     </section>
 
     <section id="screen-evaluation" class="page" aria-labelledby="eval-title" hidden></section>
-    <section id="screen-result" class="page" aria-labelledby="result-title" hidden></section>
+    <section id="screen-history" class="page" aria-labelledby="history-title" hidden></section>
   </main>
 </body>
 </html>

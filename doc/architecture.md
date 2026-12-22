@@ -11,7 +11,7 @@
 index.html
 css/style.css
 js/engine/  board.js rules.js accuracy.js evaluate.js comments.js quiz.js index.js
-js/ui/      main.js state.js board-view.js keypad-view.js screens.js
+js/ui/      main.js state.js history.js board-view.js keypad-view.js screens.js
 tests/      run.js  *.test.js
 doc/
 ```
@@ -57,7 +57,8 @@ buildComments(evaluation)           // 日本語の短い解説 string[](1〜3 �
 
 // quiz.js
 RANGES                 // [{ id, label, min, max }]
-createQuiz({ evaluator, range, count, darts = 3, rng = Math.random })
+createQuiz({ evaluator, range, count, darts = 3, rng = Math.random, avoid })
+  // count 省略時は範囲の点数を一巡分。avoid は 1 問目に置かない点数(前の一巡の最後)
   // [{ score, darts }]  範囲の点数が足りる限り重複なし。足りなければ一巡後に繰り返す
 ```
 
@@ -79,6 +80,20 @@ createQuiz({ evaluator, range, count, darts = 3, rng = Math.random })
 ダブルアウトでも、上がりではない投での SB/DB の着弾は同点なので命中とみなす。
 
 `darts` を全 API が受け取るのは、残り本数が変わる出題([roadmap.md](roadmap.md))に備えるため。
+
+## 履歴モジュール (`js/ui/history.js`)
+
+DOM に触れず、`storage` を引数で受け取る(省略時は `localStorage`)。そのためテストから直接使える。
+
+```js
+loadHistory(storage)             // Record[] 古い順。検証済み。失敗時は []
+appendHistory(record, storage)   // 保存できたら true
+clearHistory(storage)            // 消せたら true
+summarize(records)               // { total, scored, average, recentAverage }  平均は対象がなければ null
+reviewQueue(records)             // 復習対象の Record[] 新しい順
+```
+
+Record の形は [spec.md](spec.md) の「履歴」。形を変えるときはキーの版を上げ、移行を書く。
 
 ## テスト
 
