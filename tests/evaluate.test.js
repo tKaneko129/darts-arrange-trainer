@@ -51,7 +51,9 @@ test('best route is 100 and all values are in range', () => {
           close(e.finishProb, b.finishProb, 1e-12);
           assert(e.straightProb <= e.finishProb + 1e-12);
           assert(e.followRate === null || (e.followRate >= 0 && e.followRate <= 1));
-          assert(e.steps.every((s) => s.misses.length === 3));
+          // 中心狙いはまとめた 20 個と SB だけ、それ以外は同率を含めて 3 件以上
+          assert(e.steps.every((s) => (s.misses.some((m) => m.group)
+            ? s.misses.length <= 2 : s.misses.length >= 3)));
           const c = buildComments(e);
           assert(c.length >= 1 && c.length <= 4);
           assert(e.leaveScore >= 0 && e.leaveScore <= 1);
@@ -205,7 +207,8 @@ test('percent equals a brute-force J ratio and best is exact', () => {
         e.steps.forEach((step, index) => {
           const left = 3 - index - 1;
           for (const miss of step.misses) {
-            if (miss.status === 'bust') close(miss.leaveScore, quality(score), 1e-9);
+            if (miss.group) equal(miss.leaveCounts !== null, left === 0);
+            else if (miss.status === 'bust') close(miss.leaveScore, quality(score), 1e-9);
             else if (miss.status === 'continue' && left === 0) close(miss.leaveScore, quality(miss.remaining), 1e-9);
             else equal(miss.leaveScore, null);
           }
@@ -307,6 +310,12 @@ test('comment about the last dart when the route uses every dart', () => {
 
 // 理由の文の形と、並べた数値の大小が「勝ち・負け」と合うことを調べる
 function checkReasons(ev, best, rival, where) {
+  const comments = buildComments(best);
+  assert(comments.length >= 1 && comments.every((c) => c && !/NaN|undefined|null/.test(c)), `${where}: ${comments}`);
+  for (const { seg, misses } of best.steps) {
+    if (seg !== 'DB' && !(seg === 'SB' && best.bullAsOne)) continue;
+    assert(misses[0] && misses.every((m) => !/^S\d/.test(m.seg)), `${where}: ${JSON.stringify(misses)}`);
+  }
   const reasons = buildBestReasons(best, rival, { rivalIsUser: false });
   const message = `${where}: ${reasons.join(' / ')}`;
   assert(reasons.length >= 1 && reasons.length <= 4, message);
@@ -414,4 +423,64 @@ test('best reasons use a ratio when both numbers display the same', () => {
   const straight = explainBest(best, rival).wins.find((i) => i.factor === 'straight');
   assert(straight && straight.bestText === null && /^約\d+\.\d倍$/.test(straight.times), JSON.stringify(straight));
   assert(buildBestReasons(best, rival).some((t) => t.includes(straight.times)));
+});
+
+const groupOf = (step) => step.misses.find((m) => m.group === 'singles');
+const singles = Array.from({ length: 20 }, (_, i) => `S${i + 1}`);
+
+test('a bull miss groups the twenty singles into one entry', () => {
+  const { rules, ev } = evaluatorFor('open', 'fat');
+  const { rows } = buildHitTable(rules, FLIGHTS.BB);
+  const e = ev.evaluate(61, ['DB', 'S11']);
+  const group = groupOf(e.steps[0]);
+  close(group.prob, rows.DB.S7, 1e-12);
+  close(group.totalProb, 20 * group.prob, 1e-12);
+  equal([group.minRemaining, group.maxRemaining, group.leaveCounts], [41, 60, null]);
+  equal(group.finishable, singles.filter((s) => ev.canFinish(61 - scoreOf(s, rules), 2)).length);
+  assert(buildComments(e).some((c) => c.startsWith('1投目のBULLが外れると、1〜20に同じ確率で散ります。')));
+});
+
+test('a last dart bull miss counts the numbers left by quality', () => {
+  for (const [out, bull, route] of [['double', 'separate', ['S20', 'S11', 'DB']], ['master', 'fat', ['S11', 'S20', 'DB']]]) {
+    const { rules, ev } = evaluatorFor(out, bull);
+    const { quality } = reference(rules, 81);
+    const e = ev.evaluate(81, route);
+    const expected = { good: 0, normal: 0, bad: 0 };
+    const keys = { 良い: 'good', 普通: 'normal', 悪い: 'bad' };
+    for (let n = 1; n <= 20; n++) expected[keys[leaveLabel(quality(50 - n))]]++;
+    const group = groupOf(e.steps[2]);
+    equal(group.leaveCounts, expected);
+    equal([group.minRemaining, group.maxRemaining, group.finishable], [30, 49, 0]);
+    assert(buildComments(e).some((c) => c.startsWith('3投目の') && c.includes('残り数字は')), buildComments(e).join(' / '));
+  }
+});
+
+test('misses tied with the third are all listed', () => {
+  const { ev } = evaluatorFor('double', 'separate');
+  for (const route of [['D20'], ['S20', 'D10']]) {
+    const names = ev.evaluate(40, route).steps[0].misses.map((m) => m.seg);
+    assert(names.includes('S1') && names.includes('S5'), `${route} ${names}`);
+  }
+});
+
+// 外れ方の表示を変える前の計算値。表示の変更で評価が動かないことを確かめる
+test('grouping misses leaves percent and leaveScore unchanged', () => {
+  for (const [out, bull, score, route, percent, leave] of [
+    ['open', 'fat', 61, ['DB', 'S11'], 85, 0.501521346815337],
+    ['double', 'separate', 81, ['S20', 'S11', 'DB'], 79, 0.6960396280092113],
+    ['master', 'fat', 81, ['S11', 'S20', 'DB'], 100, 0.6502176250440406],
+    ['double', 'separate', 40, ['D20'], 100, 0.8541784266925736],
+  ]) {
+    const e = evaluatorFor(out, bull).ev.evaluate(score, route);
+    equal(e.percent, percent, `${score} ${route}`);
+    close(e.leaveScore, leave, 1e-9, `${score} ${route}`);
+  }
+});
+
+test('centre aims list only the group and SB', () => {
+  for (const [out, bull, score, route] of [['open', 'fat', 61, ['DB', 'S11']], ['double', 'separate', 81, ['S20', 'S11', 'DB']],
+    ['double', 'fat', 81, ['S20', 'S11', 'DB']]]) {
+    const { misses } = evaluatorFor(out, bull).ev.evaluate(score, route).steps.find((s) => s.seg === 'DB');
+    assert(misses.length <= 2 && misses.every((m) => m.group === 'singles' || m.seg === 'SB'), JSON.stringify(misses));
+  }
 });

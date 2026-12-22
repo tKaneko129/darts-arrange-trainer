@@ -79,6 +79,9 @@ createQuiz({ evaluator, range, count, darts = 3, rng = Math.random, avoid })
   steps: [{ seg, before, after, hitProb,
             misses: [{ seg, prob, status, remaining, canFinish,
                         leaveScore }] }],   // その外れでターンが終わるときだけ数値、他は null
+    // 中心狙いの S1〜S20 は 1 件にまとめる:
+    // { group:'singles', prob(1 つあたり), totalProb, minRemaining, maxRemaining, finishable(個数),
+    //   leaveCounts: { good, normal, bad } | null }
   best: { route, percent, finishProb },
   factors: { value, straight, leave },  // J の 3 要素。積が J(重みを掛けた後の値)
   bullAsOne                // true なら SB/DB を「BULL」と表記する

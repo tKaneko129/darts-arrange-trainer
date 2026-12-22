@@ -30,6 +30,22 @@ const percentText = (p) => {
   return `${Math.round(value)}%`;
 };
 
+// まとめた外れ方 (中心狙いの S1〜S20) の解説。1 つの数字を例に挙げない
+function groupComment(throwNumber, step, miss, name) {
+  // SB にも外れうるときは、散るのがシングルだけだと分かるように書く
+  const where = step.misses.some((m) => m.seg === 'SB') ? 'がシングルに外れると' : 'が外れると';
+  const head = `${throwNumber}投目の${name(step.seg)}${where}、1〜20に同じ確率で散ります。`;
+  if (miss.leaveCounts) {
+    const counts = [['良い', 'good'], ['普通', 'normal'], ['悪い', 'bad']]
+      .filter(([, key]) => miss.leaveCounts[key] > 0)
+      .map(([label, key]) => `${label}${miss.leaveCounts[key]}個`);
+    return `${head}残り数字は${counts.join('、')}です。`;
+  }
+  if (miss.finishable === 20) return `${head}どれに入ってもまだ上がれます。`;
+  if (miss.finishable === 0) return `${head}どれに入ってもこのターンでは上がれません。`;
+  return `${head}このターンでまだ上がれるのは20個中${miss.finishable}個です。`;
+}
+
 /**
  * @param {object} evaluation createEvaluator().evaluate() の結果
  * @returns {string[]} 1〜4 件。ok でなければ空配列
@@ -57,7 +73,8 @@ export function buildComments(evaluation) {
   if (index >= 0) {
     const step = steps[index];
     const miss = step.misses.find((m) => m.seg !== 'MISS') || step.misses[0];
-    if (miss) {
+    if (miss?.group) comments.push(groupComment(index + 1, step, miss, name));
+    else if (miss) {
       const head = `${index + 1}投目の${name(step.seg)}が${name(miss.seg)}に外れ`;
       if (miss.status === 'finish') comments.push(`${head}ても、そのまま上がりです。`);
       else if (miss.status === 'bust') comments.push(`${head}るとバーストします。`);
@@ -70,7 +87,8 @@ export function buildComments(evaluation) {
   if (steps.length === darts) {
     const step = steps[darts - 1];
     const miss = step.misses.find((m) => m.seg !== 'MISS') || step.misses[0];
-    if (miss) {
+    if (miss?.group) comments.push(groupComment(darts, step, miss, name));
+    else if (miss) {
       const head = `${darts}投目の${name(step.seg)}が${name(miss.seg)}に外れ`;
       if (miss.status === 'finish') comments.push(`${head}ても、そのまま上がりです。`);
       else if (miss.status === 'bust') comments.push(`${head}るとバーストして${evaluation.score}点に戻ります。`);
