@@ -186,8 +186,8 @@ export function createBoard(container, rules, onPick) {
   };
 }
 
-/** 実寸比の盤面に、狙点と半径 sigma の円を描く */
-export function createSpreadBoard(route, rules, sigma, label) {
+/** 実寸比の盤面に、狙点と、半径がばらつき spread(seg) の円を描く */
+export function createSpreadBoard(route, rules, spread, label) {
   const root = svg('svg', { viewBox: '-206 -206 412 412', class: 'mini-board', role: 'img', 'aria-label': label });
   drawRings(root, DIM, 195);
   root.append(
@@ -198,10 +198,10 @@ export function createSpreadBoard(route, rules, sigma, label) {
   route.forEach((seg, i) => {
     const { x, y } = aimPoint(seg, rules);
     const key = `${x.toFixed(1)},${y.toFixed(1)}`;
-    if (!points.has(key)) points.set(key, { x, y, numbers: [] });
+    if (!points.has(key)) points.set(key, { x, y, sigma: spread(seg), numbers: [] });
     points.get(key).numbers.push(i + 1);
   });
-  for (const { x, y } of points.values()) {
+  for (const { x, y, sigma } of points.values()) {
     root.append(
       svg('circle', { cx: x, cy: y, r: sigma, class: 'spread-edge' }),
       svg('circle', { cx: x, cy: y, r: sigma, class: 'spread' }),
@@ -209,7 +209,7 @@ export function createSpreadBoard(route, rules, sigma, label) {
     );
   }
   // 番号は円を隠さないよう、円の縁より盤の中心寄りへずらす。ブルは真下に置く
-  for (const { x, y, numbers } of points.values()) {
+  for (const { x, y, sigma, numbers } of points.values()) {
     const size = 6 + numbers.length * 3;
     const distance = Math.hypot(x, y);
     const shift = sigma + size + 1;

@@ -140,7 +140,7 @@ test('situation tells whether to attack or to leave', () => {
   // 90 -> 70 -> 50、最後の 1 投
   const last = (opponent, aim) => {
     const e = judgeTurn(ev, rules, { score: 90, opponent, throws: T(['S20'], ['S20'], [aim, 'S10']) });
-    return { step: e.steps[2], text: buildMatchComments(e).join(' ') };
+    return { step: e.steps[2], text: buildMatchComments(e).find((c) => c.includes('3投目は')) ?? '' };
   };
   const calm = last(250, 'DB');
   equal([calm.step.situation.side, calm.step.situation.attack], ['leave', 'DB']);

@@ -37,7 +37,7 @@ const evaluatorKey = (rules, flight) => `${rules.out}|${rules.bull}|${flight}`;
 function getEvaluator(rules, flight) {
   const key = evaluatorKey(rules, flight);
   if (!evaluators.has(key)) {
-    const hitTable = buildHitTable(rules, { sigma: FLIGHTS[flight].sigma });
+    const hitTable = buildHitTable(rules, FLIGHTS[flight]);
     evaluators.set(key, { evaluator: createEvaluator(rules, hitTable), hitTable });
   }
   return evaluators.get(key);

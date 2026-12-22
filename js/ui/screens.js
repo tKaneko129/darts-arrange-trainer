@@ -1,5 +1,5 @@
 // 評価画面と履歴画面の組み立て。
-import { FLIGHTS, buildBestReasons, buildComments, grade, leaveLabel, leavePoints, pct } from '../engine/index.js';
+import { FLIGHTS, buildBestReasons, buildComments, grade, leaveLabel, leavePoints, pct, sigmaOf } from '../engine/index.js';
 import { analyzeAttempt } from './attempt.js';
 import { createSpreadBoard } from './board-view.js';
 import { replayTurn, summarize } from './history.js';
@@ -62,11 +62,14 @@ function reasonSection(comparison, rules) {
 }
 
 function spreadSection(title, route, rules, flight) {
-  const { sigma } = FLIGHTS[flight];
+  const spread = (seg) => sigmaOf(FLIGHTS[flight], seg);
+  const sizes = [['BULL', 'DB'], ['ほかの的', 'T20']]
+    .filter(([, sample]) => route.some((seg) => spread(seg) === spread(sample)))
+    .map(([label, sample]) => `${label} ${spread(sample).toFixed(1)}mm`).join('、');
   return [
     el('h2', {}, title),
-    createSpreadBoard(route, rules, sigma, `実寸比の盤に示した狙う位置: ${routeText(route, rules)}`),
-    el('p', { class: 'caption' }, `実寸比の盤。円の中心が狙う位置、番号は投げる順、円の半径は想定のばらつき ${sigma.toFixed(1)}mm(円内に入るのは約4割)。`),
+    createSpreadBoard(route, rules, spread, `実寸比の盤に示した狙う位置: ${routeText(route, rules)}`),
+    el('p', { class: 'caption' }, `実寸比の盤。円の中心が狙う位置、番号は投げる順、円の半径は想定のばらつき(${sizes}。円内に入るのは約4割)。`),
   ];
 }
 

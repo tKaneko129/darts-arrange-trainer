@@ -415,9 +415,15 @@ test('shared number formats', () => {
   equal(leavePoints(0.939), '93点');
 });
 
+// 全部の的を 1 つのばらつきで計算する評価器。フライトの設定を変えても期待値が動かない
+const singleSpread = (out, bull, flight = 'BB') => {
+  const rules = { out, bull };
+  return createEvaluator(rules, buildHitTable(rules, { sigma: FLIGHTS[flight].sigma }));
+};
+
 test('best reasons use a ratio when both numbers display the same', () => {
   // ルートどおりに入る確率はどちらも「0.1%未満」だが、大きな差がある
-  const { ev } = evaluatorFor('open', 'separate', 'C');
+  const ev = singleSpread('open', 'separate', 'C');
   const [best, rival] = ev.bestRoutes(138, { limit: 2 }).map((r) => ev.evaluate(138, r.route));
   assert(rival.percent < 90);
   const straight = explainBest(best, rival).wins.find((i) => i.factor === 'straight');
@@ -471,7 +477,7 @@ test('grouping misses leaves percent and leaveScore unchanged', () => {
     ['master', 'fat', 81, ['S11', 'S20', 'DB'], 100, 0.6502176250440406],
     ['double', 'separate', 40, ['D20'], 100, 0.8541784266925736],
   ]) {
-    const e = evaluatorFor(out, bull).ev.evaluate(score, route);
+    const e = singleSpread(out, bull).evaluate(score, route);
     equal(e.percent, percent, `${score} ${route}`);
     close(e.leaveScore, leave, 1e-9, `${score} ${route}`);
   }
