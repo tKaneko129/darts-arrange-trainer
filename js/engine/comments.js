@@ -17,19 +17,44 @@ const segName = (seg, bullAsOne) => {
   return seg;
 };
 
-const percentText = (p) => {
-  const value = p * 100;
-  if (value > 0 && value < 1) return '1%未満';
-  return `${Math.round(value)}%`;
-};
+// これ以上なら、最善に近い判断とみなす
+const GOOD_CHOICE = 0.9;
+// これより小さい差 (対数) は理由にしない
+const MIN_LOSS = 0.01;
+
+/**
+ * もっと良い的があった投を、差の大きい順に返す。
+ * @param {object} evaluation Evaluation(上がれない点数では使わない)
+ * @returns {{index:number, step:object, loss:number}[]} loss は判断の点の比の対数
+ */
+export function weakThrows(evaluation) {
+  return evaluation.steps
+    .map((step, index) => ({ index, step, loss: step.better ? Math.log(step.better.choice / step.choice) : 0 }))
+    .filter(({ loss }) => loss >= MIN_LOSS)
+    .sort((a, b) => b.loss - a.loss);
+}
+
+// 良い的との差を、上がりやすさの数字で示す。価値の差を多く占める方を選ぶ
+function compareTargets({ seg, finish, next, better }, name) {
+  const now = better.finish - finish;
+  const later = better.next - next;
+  const pairs = [['このラウンドで上がれる確率', 'finish', now], ['次のラウンドで上がれる見込み', 'next', later]]
+    .sort((a, b) => b[2] - a[2]);
+  const found = pairs.find(([, key, gap]) => gap > 0 && pct(better[key]) !== pct({ finish, next }[key]));
+  const lead = `${name(seg)}より${name(better.seg)}が良い狙いです`;
+  if (!found) return `${lead}(差はわずか)。`;
+  const [label, key] = found;
+  return `${lead}(${label}は${name(better.seg)}が${pct(better[key])}、${name(seg)}が${pct({ finish, next }[key])})。`;
+}
 
 /**
  * 練習のルートの総評。外れ方は 1 投ごとの一覧で示すので、ここでは繰り返さない。
  * @param {object} evaluation createEvaluator().evaluate() の結果
- * @returns {{summary:string[], hardest:number|null}} hardest は一番難しい投の番号(0 から)。差がなければ null
+ * @returns {{summary:string[], hardest:number|null, throws:(string|null)[]}}
+ *   hardest は一番難しい投の番号(0 から)。差がなければ null。throws は投ごとの判断の文。最善に近い投は null
  */
 export function buildComments(evaluation) {
-  if (!evaluation || !evaluation.ok) return { summary: [], hardest: null };
+  if (!evaluation || !evaluation.ok) return { summary: [], hardest: null, throws: [] };
   const { setup, steps, percent, best, route, finishProb } = evaluation;
   const name = (seg) => segName(seg, evaluation.bullAsOne);
   const probs = steps.map((step) => step.hitProb);
@@ -40,12 +65,15 @@ export function buildComments(evaluation) {
   if (percent < 80 && best.route.join() !== route.join()) {
     const recommended = best.route.map(name).join('→');
     if (setup) summary.push(`おすすめは${recommended}で、狙いどおりなら残り${best.planned}です。`);
-    // 評価は狙いやすさも含むので、おすすめの上がれる確率が高いとは限らない
-    else summary.push(best.finishProb > finishProb
-      ? `おすすめの${recommended}は、このラウンドで上がれる確率が${percentText(best.finishProb)}です(このルートは${percentText(finishProb)})。`
-      : `おすすめは${recommended}です。このルートを全投狙いどおりに当てる確率は${percentText(evaluation.straightProb)}です。`);
-  } else if (!setup) summary.push(`このラウンドで上がれる確率は${percentText(finishProb)}です。`);
-  return { summary, hardest };
+    else {
+      const [worst] = weakThrows(evaluation);
+      summary.push(`おすすめは${recommended}です。${worst && worst.loss >= -Math.log(GOOD_CHOICE) && steps.length > 1 ? `差が一番大きいのは${worst.index + 1}投目です。` : ''}`);
+    }
+  }
+  if (!setup) summary.push(`このラウンドで上がれる確率は${pct(finishProb)}です。`);
+  const throws = steps.map((step) => (!setup && step.better && step.choice < GOOD_CHOICE * step.better.choice
+    ? compareTargets(step, name) : null));
+  return { summary, hardest, throws };
 }
 
 // 上がれない点数から、狙いどおりに残る数字の説明
@@ -54,81 +82,6 @@ function plannedText({ planned, planChance }) {
   if (planChance <= 0) return `狙いどおりなら残り${planned}。3投では上がれない数字です。`;
   return `狙いどおりなら残り${planned}。次のラウンドで上がれる確率は${pct(planChance)}です。`;
 }
-
-// これより小さい寄与 (対数の差) は理由にしない
-const MIN_CONTRIBUTION = 0.01;
-
-const FACTORS = [
-  { factor: 'value', key: 'finishProb', format: pct },
-  { factor: 'straight', key: 'straightProb', format: pct },
-  { factor: 'leave', key: 'leaveScore', format: leavePoints },
-];
-
-/**
- * 1 番のルートと比較相手の差を要素ごとに分ける。buildBestReasons の元になる数値。
- * bestText / rivalText は文に添える数値。添えられないときは null。
- * times は、表示すると同じ値になるときに代わりに示す倍率 (1.1 倍未満は null)
- * @param {object} best Evaluation
- * @param {object} rival Evaluation
- * @returns {{wins:object[], loss:object|null}} 各要素は { factor, contribution, bestText, rivalText, times }
- */
-export function explainBest(best, rival) {
-  const items = [];
-  const slight = []; // 表示では差が見えず、倍率でも示せない勝ち
-  for (const { factor, key, format } of FACTORS) {
-    const contribution = Math.log(best.factors[factor] / rival.factors[factor]);
-    if (!(Math.abs(contribution) >= MIN_CONTRIBUTION)) continue;
-    let bestText = format(best[key]);
-    let rivalText = format(rival[key]);
-    let times = null;
-    // U は次のラウンドの価値も含むので、finishProb の大小と逆になることがある
-    if (factor === 'value' && (best[key] - rival[key]) * contribution < 0) bestText = rivalText = null;
-    else if (bestText === rivalText) {
-      if (contribution < 0) continue;
-      const ratio = best[key] / rival[key];
-      bestText = rivalText = null;
-      if (factor !== 'leave' && ratio >= 1.1) times = `約${ratio.toFixed(1)}倍`;
-      else {
-        slight.push({ factor, contribution, bestText, rivalText, times });
-        continue;
-      }
-    }
-    items.push({ factor, contribution, bestText, rivalText, times });
-  }
-  const bySize = (a, b) => Math.abs(b.contribution) - Math.abs(a.contribution);
-  items.sort(bySize);
-  const wins = items.filter((i) => i.contribution > 0).slice(0, 2);
-  // 他に勝っている要素がないときだけ、数値を添えずに書く(総合の差の理由がなくならないように)
-  if (!wins.length && slight.length) wins.push(slight.sort(bySize)[0]);
-  return {
-    wins,
-    loss: items.find((i) => i.contribution < 0) || null,
-  };
-}
-
-const TURN_VALUE = '外れた後の立て直しや次のラウンドまで含めた上がりやすさ';
-
-const slightly = (i) => (i.bestText === null && !i.times ? 'わずかに' : '');
-const figures = (i, rival) => {
-  if (i.times) return `(${rival} の${i.times})`;
-  return i.bestText === null ? '' : `(${i.bestText}、${rival} は${i.rivalText})`;
-};
-
-const WIN = {
-  value: (i, rival, p) => (i.bestText === null && !i.times
-    ? `${TURN_VALUE}で上回るの${p}強みです。`
-    : `このラウンドで上がれる確率が高いの${p}強みです${figures(i, rival)}。`),
-  straight: (i, rival, p) => `ルートどおりに入る確率が${slightly(i)}高いの${p}強みです${figures(i, rival)}。`,
-  leave: (i, rival, p) => `上がれなかったときの残り数字が${slightly(i)}良いの${p}強みです${figures(i, rival)}。`,
-};
-
-const LOSS = {
-  value: (i, rival) => (i.bestText === null
-    ? `${TURN_VALUE}は ${rival} の方が上ですが`
-    : `このラウンドで上がれる確率は ${rival} の方が高いですが(${i.rivalText}と${i.bestText})`),
-  straight: (i, rival) => `ルートどおりに入る確率は ${rival} の方が高いですが(${i.rivalText}と${i.bestText})`,
-  leave: (i, rival) => `上がれなかったときの残り数字は ${rival} の方が良いですが(${i.rivalText}と${i.bestText})`,
-};
 
 const pointsText = (value) => `${value.toFixed(1)}点`;
 const SETUP_FACTORS = [
@@ -180,11 +133,20 @@ export function buildBestReasons(best, rival, { rivalIsUser = false, storedPerce
 
   if (best.setup) return [lead, ...setupReasons(best, rival, other)];
 
-  const { wins, loss } = explainBest(best, rival);
-  const reasons = [lead, ...wins.map((item, i) => WIN[item.factor](item, other, i ? 'も' : 'が'))];
-  if (loss) {
-    reasons.push(`${LOSS[loss.factor](loss, other)}、総合では${tie ? 'ほぼ互角です' : ` ${top} が上回ります`}。`);
-  }
-  if (reasons.length === 1) reasons.push('表示できる範囲では、内訳の各要素にほとんど差がありません。');
-  return reasons;
+  const reasons = [lead, branchText(best)];
+  const weak = weakThrows(rival).slice(0, 2);
+  const rivalName = (seg) => segName(seg, rival.bullAsOne);
+  for (const { index, step } of weak) reasons.push(`${other} は、${index + 1}投目(残り${step.before})で${compareTargets(step, rivalName)}`);
+  if (!weak.length) reasons.push('どの投の狙いにも、ほとんど差がありません。');
+  return reasons.filter(Boolean);
+}
+
+// 1 投目がシングルでもトリプルでも上がり目が残るなら、その続け方を示す
+function branchText({ steps, bullAsOne }) {
+  const [{ seg, branches }] = steps;
+  if (!/^[ST]\d/.test(seg) || !branches.every((b) => b.status === 'continue' && b.canFinish)) return null;
+  const text = (b) => `残り${b.remaining}(次は${segName(b.next, bullAsOne)})`;
+  const ring = (b) => (b.seg[0] === 'T' ? 'トリプル' : 'シングル');
+  const [aimed, other] = branches; // 狙った的が先
+  return `1投目の${seg}は、${ring(aimed)}なら${text(aimed)}、${ring(other)}でも${text(other)}と続けられます。`;
 }

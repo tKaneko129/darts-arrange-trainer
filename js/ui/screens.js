@@ -8,7 +8,7 @@ import { OUT_LABELS, el, outShort, resultText, routeText, shortName } from './st
 
 const AXIS_NOTES = {
   plan: 'このラウンドで上がれる確率。外れた後の立て直しも含む',
-  aim: 'ルートどおり全部入る確率。難しい的を重ねていないか',
+  aim: '1投ごとに、入りやすさと、入った後・外れた後の続けやすさ',
   finish: '最後に狙う上がりの的の入りやすさ',
   cover: '途中で外れても、このラウンドで上がれる形が残るか',
   leave: '上がれなかったときに、次のラウンドが楽な数字が残るか',
@@ -42,6 +42,12 @@ function groupText(miss, setup) {
   return `外れて S1〜S20 (各${pct(miss.prob)}) → 残り${minRemaining}〜${maxRemaining}${after}`;
 }
 
+// ラウンドが終わったときの残りと、その良さ
+function leftText(remaining, leaveScore) {
+  const label = leaveLabel(leaveScore);
+  return `残り${remaining}・${label === '普通' ? '普通の' : label}残り`;
+}
+
 function missText(miss, rules, score) {
   const setup = isSetupScore(score);
   if (miss.group) return groupText(miss, setup);
@@ -50,12 +56,23 @@ function missText(miss, rules, score) {
   if (miss.status === 'finish') after = '上がり';
   else if (miss.status === 'bust') after = `バースト (${score}に戻る)`;
   else if (setup) after = `残り${miss.remaining}`;
-  else if (typeof miss.leaveScore === 'number') {
-    const label = leaveLabel(miss.leaveScore);
-    after = `残り${miss.remaining}・${label === '普通' ? '普通の' : label}残り`;
-  }
+  else if (typeof miss.leaveScore === 'number') after = leftText(miss.remaining, miss.leaveScore);
   else after = `残り${miss.remaining}・${miss.canFinish ? 'まだ上がれる' : 'このラウンドは上がれない'}`;
   return `外れて ${name} (${pct(miss.prob)}) → ${after}`;
+}
+
+const RING_NAMES = { S: 'シングル', D: 'ダブル', T: 'トリプル' };
+
+/** 狙った数字のどこに入ったかで、次に何を狙うか */
+function branchText(branch, rules, score) {
+  const { seg, prob, status, remaining, next, canFinish, leaveScore } = branch;
+  const where = seg === 'SB' || seg === 'DB' ? shortName(seg, rules) : RING_NAMES[seg[0]];
+  let after;
+  if (status === 'finish') after = '上がり';
+  else if (status === 'bust') after = `バースト (${score}に戻る)`;
+  else if (next) after = `残り${remaining} → 次は${shortName(next, rules)}${canFinish ? '' : '・このラウンドは上がれない'}`;
+  else after = leftText(remaining, leaveScore);
+  return `${where}なら (${pct(prob)}) ${after}`;
 }
 
 export const metric = (label, text) => el('div', {}, el('dt', {}, label), el('dd', {}, text));
@@ -186,15 +203,19 @@ export function renderEvaluation(section, { record, best, comparison, rules, fli
       el('p', { class: 'note' }, `${FLIGHTS[flight].label}フライト基準。最善ルートを100%としたモデル推定です。`),
       ...comments.summary.map((text) => el('p', { class: 'summary' }, text)),
       ...axisSection(routeAxes(evaluation, comparison.best), setup ? SETUP_NOTES : AXIS_NOTES,
-        '1番のおすすめを100点とした比です(上回っても100点)。%は総合の式で計算するので、5軸の平均とは一致しません。'),
+        `1番のおすすめを100点とした比です(上回っても100点)。%は${setup ? '総合の式で' : '1投ごとの判断の点を掛け合わせて'}計算するので、5軸の平均とは一致しません。`),
       el('h2', {}, '1投ごとの詳細'),
       el('ol', { class: 'plain' }, ...steps.map((step, i) =>
         el('li', { class: 'throw' },
           el('div', { class: 'throw-head' },
             el('span', {}, `${i + 1}投目 ${shortName(step.seg, rules)} (${step.before} → ${step.after})`),
-            el('span', {}, `命中 ${pct(step.hitProb)}`)),
+            el('span', {}, setup ? `命中 ${pct(step.hitProb)}` : `判断 ${Math.round(step.choice * 100)}点・命中 ${pct(step.hitProb)}`)),
           i === comments.hardest ? el('p', { class: 'situation' }, 'このルートで一番難しい投') : null,
-          el('ul', {}, ...step.misses.map((miss) => el('li', {}, missText(miss, rules, score))))))),
+          comments.throws[i] ? el('p', { class: 'throw-text' }, comments.throws[i]) : null,
+          step.branches ? el('ul', { class: 'branches' }, ...step.branches.map((branch) => el('li', {}, branchText(branch, rules, score)))) : null,
+          el('ul', {}, ...step.misses.filter((miss) => miss.group || !step.branches?.some((b) => b.seg === miss.seg))
+            .map((miss) => el('li', {}, missText(miss, rules, score))))))),
+      setup ? null : el('p', { class: 'caption' }, '判断は、その残りで一番良い狙いを100点とした点数です。「次は」は、選んだルートと違っても一番良い狙いを示します。'),
       el('h2', {}, 'このルートの中身'),
       el('dl', { class: 'metrics' }, ...(setup ? setupMetrics(evaluation) : routeMetrics(evaluation))),
       el('h2', {}, 'おすすめルート'),
@@ -205,7 +226,7 @@ export function renderEvaluation(section, { record, best, comparison, rules, fli
   }
 
   section.classList.remove('is-match');
-  section.replaceChildren(...parts, actionBar(actions));
+  section.replaceChildren(...parts.filter(Boolean), actionBar(actions));
 }
 
 /* ---- 履歴 ---- */
