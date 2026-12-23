@@ -21,28 +21,33 @@ const AXIS_NOTES = {
 const points = (value) => `${Math.round(value * 100)}点`;
 
 // 1 投の狙い・着弾・残りと、その判断の解説
-function throwItem(step, index, comment, rules) {
+function throwItem(step, index, comment, rules, score) {
   const name = (seg) => shortName(seg, rules);
   const after = step.status === 'finish' ? '上がり' : step.status === 'bust' ? 'バースト' : `残り${step.after}`;
+  const scene = step.best[0].bust ? `わざとバーストして、残り${score}に戻す場面` : SCENES[step.situation?.side];
   return el('li', { class: 'throw' },
     el('div', { class: 'throw-head' },
       el('span', {}, `${index + 1}投目 ${name(step.aim)}狙い`),
       el('span', {}, points(step.choice))),
     el('p', { class: 'throw-move' },
       `${step.onTarget ? '狙いどおり' : `${name(step.hit)}に外れて`}、残り${step.before} → ${after}`),
-    step.situation ? el('p', { class: 'situation' }, SCENES[step.situation.side]) : null,
+    scene ? el('p', { class: 'situation' }, scene) : null,
     el('p', { class: 'throw-text' }, comment));
 }
 
-// その場面で価値の高い的の上位。選んだ的は色を変える
+// 選んだ的と、その場面で価値の高い的の上位。選んだ的は色を変える
 function sceneItem(step, index, rules) {
   return el('li', { class: 'scene' },
-    el('p', { class: 'scene-head' }, `${index + 1}投目 残り${step.before}`),
-    el('ol', {}, ...step.best.map(({ seg, choice }) => {
-      const mine = shortName(seg, rules) === shortName(step.aim, rules);
+    el('p', { class: 'scene-head' },
+      el('span', {}, `${index + 1}投目 残り${step.before}`),
+      el('span', {}, 'あなたの狙い ', el('b', {}, shortName(step.aim, rules)), ` ${points(step.choice)}`)),
+    el('ol', {}, ...step.best.map(({ seg, choice, bust }) => {
+      const mine = shortName(seg, rules) === shortName(step.aim, rules)
+        || (bust && step.bustAim && points(choice) === points(step.choice));
       return el('li', { class: mine ? 'is-mine' : '' },
-        el('b', {}, shortName(seg, rules)), el('span', {}, points(choice)),
-        mine ? el('span', { role: 'img', 'aria-label': '選んだ的' }, '✓') : null);
+        el('b', {}, bust ? 'バースト' : shortName(seg, rules)), el('span', {}, points(choice)),
+        mine ? el('span', { role: 'img', 'aria-label': '選んだ的' }, '✓') : null,
+        bust ? el('span', { class: 'scene-bust' }, `${shortName(seg, rules)}などを狙う`) : null);
     })));
 }
 
@@ -70,7 +75,7 @@ export function renderMatchEvaluation(section, { evaluation, currentPercent = ev
     ...axisSection(evaluation.axes, AXIS_NOTES, 'その場面で最善の的を100点とした比で、%は5軸の平均です。'),
     steps.length > 1 ? null : el('p', { class: 'note' }, '1投で終わったので、着弾後の判断は採点しません。'),
     el('h2', {}, '1投ごとの詳細'),
-    el('ol', { class: 'plain' }, ...steps.map((step, i) => throwItem(step, i, comments.throws[i], rules))),
+    el('ol', { class: 'plain' }, ...steps.map((step, i) => throwItem(step, i, comments.throws[i], rules, score))),
     el('h2', {}, '戦況'),
     el('dl', { class: 'metrics' },
       metric('相手の残り点数', String(opponent.score)),
