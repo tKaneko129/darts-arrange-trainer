@@ -1,10 +1,9 @@
 /** 実践モード: 着弾の抽選、相手の残り点数、1 ラウンドの評価。式は doc/evaluation.md の 7 章。 */
-import { grade } from './evaluate.js';
+import { aimPointOf, choicePoint, grade, ratio, softenOf } from './evaluate.js';
 import { applyDart, listTargets } from './rules.js';
 import { pct } from './comments.js';
 
 const DARTS = 3;
-const CHOICE_POWER = 4;
 const BEST_COUNT = 3;
 // 相手しだいで正解が変わるとみなす、2 つの的の点数差
 const SITUATION_GAP = 0.05;
@@ -47,8 +46,6 @@ export function describeOpponent(evaluator, score) {
   return { score, chance, label };
 }
 
-const pointsOf = (value, max) => (max > 0 ? Math.min(1, (value / max) ** CHOICE_POWER) : 1);
-
 /**
  * その投に求められる判断。
  * side: 'setup' このラウンドではもう上がれず、残す点数だけを考える / 'attack' 上がりにいく /
@@ -60,28 +57,24 @@ function situationOf(evaluator, darts, remaining, start, list) {
   const leave = calm[0];
   const attack = calm.reduce((a, b) => (b.finishProb > a.finishProb ? b : a));
   if (attack.finishProb <= 0) return { side: 'setup', attack: null, leave: leave.seg };
-  if (pointsOf(attack.value, leave.value) > 1 - SITUATION_GAP
-    || pointsOf(leave.finishProb, attack.finishProb) > 1 - SITUATION_GAP) return null;
+  if (choicePoint(attack.value, leave.value) > 1 - SITUATION_GAP
+    || choicePoint(leave.finishProb, attack.finishProb) > 1 - SITUATION_GAP) return null;
   const now = (seg) => list.find((item) => item.seg === seg).value;
   return { side: now(attack.seg) >= now(leave.seg) ? 'attack' : 'leave', attack: attack.seg, leave: leave.seg };
 }
 
 // 5 軸。どの投も最善なら全部 1 になるよう、その場の最善の的との比で見る。並びは画面の五角形の順
 const AXES = [['situation', '戦況分析'], ['plan', '計画'], ['aim', '狙い'], ['adjust', '着弾後の判断'], ['leave', '残し方']];
-// 判断の点の差がこの幅に収まる的どうしは、ほぼ同じ価値とみなして軸の減点を和らげる
-const TIE_BAND = 0.1;
-const ratio = (mine, best, power) => (mine === null || best === null || best <= 1e-9 ? 1 : Math.min(1, mine / best) ** power);
 const mean = (list) => (list.length ? list.reduce((sum, v) => sum + v, 0) / list.length : null);
 
 /** 1 投ごとに見る 3 軸(戦況分析・狙い・残し方)。mine と best は choices の要素 */
 function aspectsOf(mine, best, choice, opponentChance) {
-  const soften = Math.min(1, (1 - choice) / TIE_BAND);
+  const soften = softenOf(choice);
   const leave = ratio(mine.leave, best.leave, 4);
   // 相手が上がりそうなほど、残し方より上がることを重く見る。もう上がれなければ残し方だけ
   const weight = 1 - opponentChance;
   const situation = best.finish > 1e-6 ? (ratio(mine.finish, best.finish, 1) + weight * leave) / (1 + weight) : leave;
-  const aim = ratio(mine.hit, best.hit, 0.5) * ratio(mine.hitValue, best.hitValue, 2) * ratio(mine.missValue, best.missValue, 4);
-  return { situation: situation ** soften, aim: aim ** soften, leave: leave ** soften };
+  return { situation: situation ** soften, aim: aimPointOf(mine, best, choice), leave: leave ** soften };
 }
 
 const isBull = (seg) => seg === 'SB' || seg === 'DB';
@@ -102,7 +95,7 @@ export function judgeTurn(evaluator, rules, { score, opponent, throws }) {
     if (status !== 'continue' || steps.length === DARTS) return fail('too_many');
     if (!TARGETS.includes(aim) || (hit !== 'MISS' && !TARGETS.includes(hit))) return fail('unknown');
     const list = evaluator.choices(DARTS - steps.length, remaining, { start: score, opponentChance: rival.chance });
-    const points = (value) => pointsOf(value, list[0].value);
+    const points = (value) => choicePoint(value, list[0].value);
     // 50/50 の SB は DB と同じ狙いなので、比較の一覧には DB だけがある
     const mine = list.find((item) => item.seg === (fatBull && aim === 'SB' ? 'DB' : aim));
     const wanted = applyDart(remaining, aim, rules);

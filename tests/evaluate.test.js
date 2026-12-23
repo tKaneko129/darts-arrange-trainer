@@ -1,5 +1,5 @@
 import { test, assert, equal, close, seeded } from './harness.js';
-import { FLIGHTS, buildHitTable, createEvaluator, validateRoute, buildComments, buildBestReasons, explainBest, pct, leavePoints, grade, leaveLabel, listTargets, scoreOf, canFinishWith, applyDart, aimPoint, segmentAt, routeAxes } from '../js/engine/index.js';
+import { FLIGHTS, buildHitTable, createEvaluator, validateRoute, buildComments, buildBestReasons, weakThrows, pct, leavePoints, grade, leaveLabel, listTargets, scoreOf, canFinishWith, applyDart, aimPoint, segmentAt, routeAxes } from '../js/engine/index.js';
 
 const cache = new Map();
 function evaluatorFor(out, bull, level = 'BB') {
@@ -26,7 +26,7 @@ test('evaluate rejects invalid routes', () => {
   const { ev } = evaluatorFor('double', 'fat');
   equal(ev.evaluate(40, ['T20']), { ok: false, reason: 'bust' });
   equal(ev.evaluate(100, ['T20']), { ok: false, reason: 'incomplete' });
-  equal(buildComments(ev.evaluate(100, ['T20'])), { summary: [], hardest: null });
+  equal(buildComments(ev.evaluate(100, ['T20'])), { summary: [], hardest: null, throws: [] });
 });
 
 test('grades', () => {
@@ -55,7 +55,7 @@ test('best route is 100 and all values are in range', () => {
           assert(e.steps.every((s) => (s.misses.some((m) => m.group)
             ? s.misses.length <= 2 : s.misses.length >= 3)));
           const c = buildComments(e);
-          assert(c.summary.length === 1 && (c.hardest === null || e.steps.every((s) => s.hitProb >= e.steps[c.hardest].hitProb)));
+          assert(c.summary.length === (e.percent < 80 ? 2 : 1) && c.throws.length === e.steps.length && (c.hardest === null || e.steps.every((s) => s.hitProb >= e.steps[c.hardest].hitProb)));
           assert(e.leaveScore >= 0 && e.leaveScore <= 1);
         });
         if (best.length > 0) equal(best[0].percent, 100);
@@ -87,7 +87,7 @@ test('search covers every route (brute force, 2 darts)', () => {
   }
 });
 
-// doc/evaluation.md 2-3 節を素直に書き直した参照実装
+// doc/evaluation.md 2-4 節を素直に書き直した参照実装
 const referenceCache = new Map();
 function reference(rules, score) {
   const cacheKey = `${rules.out}:${rules.bull}:${score}`;
@@ -99,8 +99,6 @@ function computeReference(rules, score) {
   const { rows } = buildHitTable(rules, FLIGHTS.BB);
   const targets = listTargets(rules);
   const segs = [...targets, 'MISS'];
-  const same = (r, t, s) => s === t || (rules.bull === 'fat' && ['SB', 'DB'].includes(t) && ['SB', 'DB'].includes(s)
-    && applyDart(r, s, rules).status === applyDart(r, t, rules).status);
   const expect = (t, r, next, bust) => segs.reduce((sum, s) => {
     const o = applyDart(r, s, rules);
     return sum + rows[t][s] * (o.status === 'finish' ? 1 : o.status === 'bust' ? bust : next(o.remaining));
@@ -116,23 +114,8 @@ function computeReference(rules, score) {
     return value;
   };
   const v = memoise(() => 0, 0);
-  const leave = (r) => (r > 180 ? 0 : 0.25 * v(3, r));
+  const leave = (r) => (r > 180 ? 0 : 0.6 * v(3, r));
   const w = memoise(leave, leave(score));
-  const cache = new Map();
-  const part = (k, r, t) => {
-    const key = `${k}:${r}:${t}`;
-    if (!cache.has(key)) {
-      let hit = 0;
-      let miss = 0;
-      for (const s of segs) {
-        if (same(r, t, s)) { hit += rows[t][s]; continue; }
-        const o = applyDart(r, s, rules);
-        miss += rows[t][s] * (o.status === 'finish' ? 1 : o.status === 'bust' ? leave(score) : w(k - 1, o.remaining));
-      }
-      cache.set(key, { hit, miss });
-    }
-    return cache.get(key);
-  };
   const turn = (r) => (r > 180 ? 0 : v(3, r));
   const top = Math.max(...Array.from({ length: 180 }, (_, i) => turn(i + 1)));
   const quality = (r) => turn(r) / top;
@@ -172,21 +155,25 @@ function computeReference(rules, score) {
     return ends.get(key);
   };
   const routes = [];
-  const visit = (k, r, route, base, reach) => {
+  const points = new Map();
+  const point = (k, r, t) => {
+    const key = `${k}:${r}:${t}`;
+    if (!points.has(key)) points.set(key, (expect(t, r, (n) => w(k - 1, n), leave(score)) / w(k, r)) ** 4);
+    return points.get(key);
+  };
+  const visit = (k, r, route, j) => {
     for (const t of targets) {
       if (t === 'SB' && rules.bull === 'fat') continue;
       const o = applyDart(r, t, rules);
       if (o.status === 'bust' || (o.status === 'continue' && k === 1)) continue;
-      const { hit, miss } = part(k, r, t);
-      const u = base + reach * miss;
-      const p = reach * hit;
+      const next = j * point(k, r, t);
       if (o.status === 'finish') {
         const [a, b] = unfinished(k, r, t);
-        routes.push({ route: [...route, t], leave: b / a, j: (u + p) * p ** 0.2 * (b / a) ** 0.4 });
-      } else visit(k - 1, o.remaining, [...route, t], u, p);
+        routes.push({ route: [...route, t], leave: b / a, j: next });
+      } else visit(k - 1, o.remaining, [...route, t], next);
     }
   };
-  visit(3, score, [], 0, 1);
+  visit(3, score, [], 1);
   return { routes: routes.sort((a, b) => b.j - a.j), quality };
 }
 
@@ -222,7 +209,7 @@ test('percent discriminates between good and poor routes', () => {
   const open = evaluatorFor('open', 'fat');
   const p = (ev, score, route) => ev.evaluate(score, route).percent;
   const detour = p(open.ev, 40, ['S20', 'T1', 'S17']);
-  assert(detour < 65, `S20-T1-S17 ${detour}`);
+  assert(detour < 80, `S20-T1-S17 ${detour}`);
   const simple = p(open.ev, 40, ['S20', 'S20']);
   assert(simple >= 90, `S20-S20 ${simple}`);
   const worst = Math.min(...reference(open.rules, 40).routes.map((r) => p(open.ev, 40, r.route)));
@@ -289,21 +276,57 @@ test('number quality favours the usual doubles', () => {
   assert(worstGood > Math.max(...[31, 33, 39].map(quality)));
 });
 
-test('a good number left on a miss raises the percent', () => {
-  const { ev } = evaluatorFor('open', 'fat');
-  const good = ev.evaluate(61, ['S11', 'DB']).percent;
-  const poor = ev.evaluate(61, ['DB', 'S11']).percent;
-  assert(good >= 95 && good - poor >= 8, `${good} vs ${poor}`);
+// 狙いがトリプルでも、シングルに入って続けられるなら高く評価する
+test('a triple that still connects from the single is not punished', () => {
+  const { ev } = evaluatorFor('master', 'fat');
+  const p = (score, route) => ev.evaluate(score, route).percent;
+  for (const [score, route] of [[89, ['T19', 'D16']], [73, ['T19', 'D8']], [96, ['T20', 'D18']], [94, ['T18', 'D20']],
+    [89, ['S19', 'S20', 'DB']], [64, ['S14', 'DB']], [67, ['S17', 'DB']]]) {
+    assert(p(score, route) >= 90, `${score} ${route} ${p(score, route)}`);
+  }
+  // T20 だと 1 本で上がれない 29 が残る
+  assert(p(89, ['T20', 'S9', 'D10']) < 75);
+  // オープンアウトの 61 は、外れても続けやすいブルから
+  const open = evaluatorFor('open', 'fat').ev;
+  assert(open.evaluate(61, ['DB', 'S11']).percent > open.evaluate(61, ['S11', 'DB']).percent);
+});
+
+test('practice uses the same judgement as a match', () => {
+  for (const [out, bull, score, route] of [['master', 'fat', 90, ['T20', 'D15']], ['double', 'separate', 121, ['T20', 'S11', 'DB']], ['open', 'fat', 50, ['SB']]]) {
+    const { rules, ev } = evaluatorFor(out, bull);
+    let left = 3;
+    for (const step of ev.evaluate(score, route).steps) {
+      const list = ev.choices(left--, step.before, { start: score, opponentChance: 0.4 });
+      const mine = list.find((c) => c.seg === (bull === 'fat' && step.seg === 'SB' ? 'DB' : step.seg));
+      close(step.choice, (mine.value / list[0].value) ** 4, 1e-12, `${score} ${step.seg}`);
+      close(mine.value, step.finish + 0.6 * step.next, 1e-9);
+      assert(!step.better || step.better.choice > step.choice);
+      for (const b of step.branches) {
+        const o = applyDart(step.before, b.seg, rules);
+        equal([b.status, b.remaining], [o.status, o.remaining]);
+        equal(b.next !== null, o.status === 'continue' && left > 0);
+        equal(b.leaveScore !== null, o.status === 'continue' && left === 0);
+        if (b.next) equal(b.next, ev.choices(left, b.remaining, { start: score, opponentChance: 0.4 })[0].seg);
+      }
+    }
+  }
+});
+
+test('branches list the single and the triple of the aimed number', () => {
+  const { ev } = evaluatorFor('master', 'fat');
+  const [step] = ev.evaluate(89, ['T19', 'D16']).steps;
+  equal(step.branches.map((b) => [b.seg, b.remaining, b.next, b.canFinish]), [['T19', 32, 'D16', true], ['S19', 70, 'S20', true]]);
+  equal(ev.evaluate(40, ['D20']).steps[0].branches.map((b) => [b.seg, b.status]), [['D20', 'finish'], ['S20', 'continue']]);
 });
 
 test('route axes compare with the best route', () => {
   const { ev } = evaluatorFor('double', 'separate');
   const axes = (score, route) => Object.fromEntries(
     routeAxes(ev.evaluate(score, route), ev.evaluate(score, ev.bestRoutes(score)[0].route)).map((x) => [x.id, x.score]));
-  equal(axes(61, ev.bestRoutes(61)[0].route), { plan: 1, aim: 1, finish: 1, cover: 1, leave: 1 });
-  // 難しいトリプルから入ると、狙いだけが大きく下がる
-  const triple = axes(61, ['T15', 'D8']);
-  assert(triple.aim < 0.7 && triple.plan > 0.9 && triple.finish > 0.9, JSON.stringify(triple));
+  assert(Object.values(axes(61, ev.bestRoutes(61)[0].route)).every((v) => v === 1));
+  // 続けやすいトリプルでは「狙い」が下がらず、遠回りでは下がる
+  assert(axes(81, ['T19', 'D12']).aim > 0.9);
+  assert(axes(61, ['D4', 'T1', 'DB']).aim < 0.6, JSON.stringify(axes(61, ['D4', 'T1', 'DB'])));
   // どの点数・ルートでも 0〜1 か、比べられない null
   for (const [score, route] of [[40, ['D20']], [2, ['D1']], [50, ['DB']], [61, ['D4', 'T1', 'DB']], [170, ['T20', 'T20', 'DB']]]) {
     for (const [id, value] of Object.entries(axes(score, route))) assert(value === null || (value >= 0 && value <= 1), `${score} ${id} ${value}`);
@@ -327,13 +350,8 @@ function checkReasons(ev, best, rival, where) {
   assert(reasons.length >= 1 && reasons.length <= 4, message);
   assert(reasons.every((r) => r && !/NaN|undefined|null|Infinity/.test(r)), message);
   if (!rival) return;
-  // 「0.1%未満」は 0.1% より小さい
-  const number = (text) => parseFloat(text) - (text.endsWith('未満') ? 0.01 : 0);
-  const { wins, loss } = explainBest(best, rival);
-  for (const item of loss ? [...wins, loss] : wins) {
-    if (item.bestText === null) continue;
-    assert((number(item.bestText) - number(item.rivalText)) * item.contribution > 0, message);
-  }
+  const weak = weakThrows(rival);
+  assert(weak.every(({ step, loss }) => loss > 0 && step.better.choice > step.choice), message);
 }
 
 // 全点数の走査は重いので、BB では 100% の確認と理由の確認で評価器を共有する
@@ -360,21 +378,15 @@ test('best route is 100 and reasons hold for every finishable score and rule', (
   }
 });
 
-test('factors split the J ratio into log contributions', () => {
+test('weak throws add up to the gap between routes', () => {
   for (const [out, bull] of [['open', 'fat'], ['double', 'separate'], ['master', 'fat']]) {
     const { rules, ev } = evaluatorFor(out, bull);
     for (const score of [32, 40, 61, 100]) {
       const { routes } = reference(rules, score);
-      const top = ev.evaluate(score, ev.bestRoutes(score, { limit: 1 })[0].route);
-      const product = (e) => e.factors.value * e.factors.straight * e.factors.leave;
       const step = Math.max(1, Math.floor(routes.length / 50));
       for (let i = 0; i < routes.length; i += step) {
-        const e = ev.evaluate(score, routes[i].route);
-        close(product(e), routes[i].j, 1e-12);
-        const sum = ['value', 'straight', 'leave']
-          .reduce((total, key) => total + Math.log(top.factors[key] / e.factors[key]), 0);
-        close(sum, Math.log(routes[0].j / routes[i].j), 1e-9);
-        equal(e.percent, Math.round((100 * product(e)) / product(top)));
+        const { steps } = ev.evaluate(score, routes[i].route);
+        close(steps.reduce((j, s) => j * s.choice, 1), routes[i].j, 1e-12);
       }
     }
   }
@@ -407,13 +419,16 @@ test('best reasons say when the stored percent is outdated', () => {
   assert(own.startsWith('今の計算では'), own);
 });
 
-test('best reasons omit finish numbers when they point the other way', () => {
-  const side = (value, finishProb) => ({
-    factors: { value, straight: 1, leave: 1 }, finishProb, straightProb: 0.1, leaveScore: 0.9,
-  });
-  equal(explainBest(side(0.5, 0.3), side(0.4, 0.35)).wins.map((i) => [i.factor, i.bestText, i.rivalText]),
-    [['value', null, null]]);
-  equal(explainBest(side(0.4, 0.35), side(0.5, 0.3)).loss.bestText, null);
+test('reasons name the weak throw and show numbers in the right order', () => {
+  const { ev } = evaluatorFor('master', 'fat');
+  const best = ev.evaluate(92, ev.bestRoutes(92)[0].route);
+  const user = ev.evaluate(92, ['DB', 'S10', 'D16']);
+  equal(weakThrows(user)[0].index, 1);
+  const { step } = weakThrows(user)[0];
+  assert(step.better.finish > step.finish);
+  const reasons = buildBestReasons(best, user, { rivalIsUser: true });
+  assert(reasons.some((t) => t.includes('2投目(残り42)') && t.includes(`${step.better.seg}が${pct(step.better.finish)}`)), reasons.join(' / '));
+  assert(buildComments(user).throws[1].startsWith('S10より'));
 });
 
 test('shared number formats', () => {
@@ -426,16 +441,6 @@ const singleSpread = (out, bull, flight = 'BB') => {
   const rules = { out, bull };
   return createEvaluator(rules, buildHitTable(rules, { sigma: FLIGHTS[flight].sigma }));
 };
-
-test('best reasons use a ratio when both numbers display the same', () => {
-  // ルートどおりに入る確率はどちらも「0.1%未満」だが、大きな差がある
-  const ev = singleSpread('open', 'separate', 'C');
-  const [best, rival] = ev.bestRoutes(138, { limit: 2 }).map((r) => ev.evaluate(138, r.route));
-  assert(rival.percent < 90);
-  const straight = explainBest(best, rival).wins.find((i) => i.factor === 'straight');
-  assert(straight && straight.bestText === null && /^約\d+\.\d倍$/.test(straight.times), JSON.stringify(straight));
-  assert(buildBestReasons(best, rival).some((t) => t.includes(straight.times)));
-});
 
 const groupOf = (step) => step.misses.find((m) => m.group === 'singles');
 const singles = Array.from({ length: 20 }, (_, i) => `S${i + 1}`);
@@ -473,13 +478,13 @@ test('misses tied with the third are all listed', () => {
   }
 });
 
-// 外れ方の表示を変える前の計算値。表示の変更で評価が動かないことを確かめる
-test('grouping misses leaves percent and leaveScore unchanged', () => {
+// 計算値の固定。表示の変更で評価が動かないことを確かめる
+test('percent and leaveScore stay fixed', () => {
   for (const [out, bull, score, route, percent, leave] of [
-    ['open', 'fat', 61, ['DB', 'S11'], 85, 0.501521346815337],
-    ['double', 'separate', 81, ['S20', 'S11', 'DB'], 79, 0.6960396280092113],
+    ['open', 'fat', 61, ['DB', 'S11'], 99, 0.501521346815337],
+    ['double', 'separate', 81, ['S20', 'S11', 'DB'], 50, 0.6960396280092113],
     ['master', 'fat', 81, ['S11', 'S20', 'DB'], 100, 0.6502176250440406],
-    ['double', 'separate', 40, ['D20'], 100, 0.8541784266925736],
+    ['double', 'separate', 40, ['D20'], 100, 0.8572117671920606],
   ]) {
     const e = singleSpread(out, bull).evaluate(score, route);
     equal(e.percent, percent, `${score} ${route}`);

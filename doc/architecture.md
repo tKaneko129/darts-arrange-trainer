@@ -71,11 +71,12 @@ routeAxes(evaluation, best)  // 練習の 5 軸 [{ id, label, score }] 0〜1。b
 leaveLabel(score)      // '良い'|'普通'|'悪い'
 
 // comments.js
-buildComments(evaluation)           // { summary: string[], hardest: number|null } 総評と、一番難しい投の番号
+buildComments(evaluation)           // { summary: string[], hardest: number|null, throws: (string|null)[] }
+                                    // 総評、一番難しい投の番号、投ごとの判断の文
 buildBestReasons(best, rival, { rivalIsUser, storedPercent })
   // 1 番のルートが 100% の理由 string[](1〜4 件)。best と rival は Evaluation。rival は null 可。
   // storedPercent を渡すと、保存時の % と違うときに「今の計算では」と断る
-explainBest(best, rival) // 上の元になる要素ごとの寄与 { wins, loss }
+weakThrows(evaluation)   // もっと良い的があった投 [{ index, step, loss }] 差の大きい順
 pct(p) leavePoints(v)    // 確率と残り数字の表示形式。UI と解説で共通
 
 // quiz.js
@@ -120,19 +121,24 @@ buildMatchComments(evaluation)                // { summary: string, throws: stri
   score, route, darts, percent, grade,
   finishProb, straightProb, followRate,
   leaveScore,              // 0〜1 残り数字の良さ
+  aimScore,                // 0〜1 5 軸の「狙い」の元になる点
   steps: [{ seg, before, after, hitProb,
+            choice, finish, next,   // 判断の点 0〜1、このラウンドで上がる確率、上がれずに次のラウンドで上がる確率
+            better,                 // もっと良い的 { seg, choice, finish, next }。なければ null
+            branches: [{ seg, prob, status, remaining, next, canFinish, leaveScore }],
+              // 狙った的と、同じ数字のシングル・トリプルに入った後。next は最善の次の的(もう投げられなければ null)。
+              // leaveScore はその投でラウンドが終わるときだけ数値
             misses: [{ seg, prob, status, remaining, canFinish,
                         leaveScore }] }],   // その外れでラウンドが終わるときだけ数値、他は null
     // 中心狙いの S1〜S20 は 1 件にまとめる:
     // { group:'singles', prob(1 つあたり), totalProb, minRemaining, maxRemaining, finishable(個数),
     //   leaveCounts: { good, normal, bad } | null }
   best: { route, percent, finishProb, planned },   // planned は上がれない点数のときだけ数値
-  factors: { value, straight, leave },  // J の 3 要素。積が J(重みを掛けた後の値)
   bullAsOne                // true なら SB/DB を「BULL」と表記する
 }
 ```
 
-上がれない点数(`isSetupScore`)の Evaluation は `setup: true` を持ち、`finishProb` `followRate` `leaveScore` `factors` の代わりに次を持つ。
+上がれない点数(`isSetupScore`)の Evaluation は `setup: true` を持ち、`finishProb` `followRate` `leaveScore` `aimScore` の代わりに次を持つ。`steps` に `choice` から `branches` までの項目はない。
 
 ```js
 {
