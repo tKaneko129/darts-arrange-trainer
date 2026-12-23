@@ -18,7 +18,7 @@ export function bustText(before, seg, rules, { segName, outName }) {
  */
 export function analyzeAttempt(score, route, rules, darts, labels) {
   let remaining = score;
-  let end = null; // 上がりかバーストでターンが終わった投
+  let end = null; // 上がりかバーストでラウンドが終わった投
   const rows = route.map((seg, index) => {
     if (end) return { seg, status: end.status === 'bust' ? 'unthrown' : 'extra' };
     const before = remaining;

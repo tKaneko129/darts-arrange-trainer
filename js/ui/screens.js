@@ -1,5 +1,5 @@
 // 評価画面と履歴画面の組み立て。
-import { FLIGHTS, buildBestReasons, buildComments, grade, leaveLabel, leavePoints, pct, routeAxes, sigmaOf } from '../engine/index.js';
+import { FLIGHTS, buildBestReasons, buildComments, grade, isSetupScore, leaveLabel, leavePoints, pct, routeAxes, sigmaOf } from '../engine/index.js';
 import { analyzeAttempt } from './attempt.js';
 import { createSpreadBoard } from './board-view.js';
 import { replayTurn, summarize } from './history.js';
@@ -7,42 +7,54 @@ import { axisSection } from './radar-view.js';
 import { OUT_LABELS, el, outShort, resultText, routeText, shortName } from './state.js';
 
 const AXIS_NOTES = {
-  plan: 'このターンで上がれる確率。外れた後の立て直しも含む',
+  plan: 'このラウンドで上がれる確率。外れた後の立て直しも含む',
   aim: 'ルートどおり全部入る確率。難しい的を重ねていないか',
   finish: '最後に狙う上がりの的の入りやすさ',
-  cover: '途中で外れても、このターンで上がれる形が残るか',
-  leave: '上がれなかったときに、次のターンが楽な数字が残るか',
+  cover: '途中で外れても、このラウンドで上がれる形が残るか',
+  leave: '上がれなかったときに、次のラウンドが楽な数字が残るか',
+};
+
+// 上がれない点数(181〜360)のとき
+const SETUP_NOTES = {
+  plan: '狙いどおりなら、次のラウンド以降に上がりやすい数字が残るか',
+  aim: '3投とも狙いどおりに入る確率。難しい的を重ねていないか',
+  gain: '外れも含めて、平均で何点減らせるか',
+  cover: '1投でも外れたときに、上がりやすい数字が残るか',
+  leave: '外れも含めて、次のラウンドで上がれる見込み',
 };
 
 const leaveText = (value) => `${leaveLabel(value)} ${leavePoints(value)}`;
 
 // 中心狙いの S1〜S20 をまとめた外れ方
-function groupText(miss) {
+function groupText(miss, setup) {
   const { leaveCounts, finishable, minRemaining, maxRemaining } = miss;
   let after;
-  if (leaveCounts) {
+  if (setup) after = '';
+  else if (leaveCounts) {
     after = [['良い', 'good'], ['普通', 'normal'], ['悪い', 'bad']]
       .filter(([, key]) => leaveCounts[key] > 0)
       // \u2060: 「普通8」のようなまとまりの途中で改行させない
       .map(([label, key]) => `・${[...`${label}${leaveCounts[key]}`].join('\u2060')}`)
       .join('');
   } else if (finishable === 20) after = '・どれでもまだ上がれる';
-  else if (finishable === 0) after = '・このターンは上がれない';
+  else if (finishable === 0) after = '・このラウンドは上がれない';
   else after = `・20個中${finishable}個でまだ上がれる`;
   return `外れて S1〜S20 (各${pct(miss.prob)}) → 残り${minRemaining}〜${maxRemaining}${after}`;
 }
 
 function missText(miss, rules, score) {
-  if (miss.group) return groupText(miss);
+  const setup = isSetupScore(score);
+  if (miss.group) return groupText(miss, setup);
   const name = shortName(miss.seg, rules);
   let after;
   if (miss.status === 'finish') after = '上がり';
   else if (miss.status === 'bust') after = `バースト (${score}に戻る)`;
+  else if (setup) after = `残り${miss.remaining}`;
   else if (typeof miss.leaveScore === 'number') {
     const label = leaveLabel(miss.leaveScore);
     after = `残り${miss.remaining}・${label === '普通' ? '普通の' : label}残り`;
   }
-  else after = `残り${miss.remaining}・${miss.canFinish ? 'まだ上がれる' : 'このターンは上がれない'}`;
+  else after = `残り${miss.remaining}・${miss.canFinish ? 'まだ上がれる' : 'このラウンドは上がれない'}`;
   return `外れて ${name} (${pct(miss.prob)}) → ${after}`;
 }
 
@@ -57,7 +69,7 @@ export const verdict = (rank, label, percent, sub) =>
       el('span', { class: 'percent' }, `${percent}%`),
       sub ? el('span', { class: 'verdict-sub' }, sub) : null));
 
-// 上端に残す操作。先頭が主ボタン
+// 下端に残す操作。先頭が主ボタン
 export const actionBar = (actions) => el('div', { class: 'eval-actions' }, ...actions.map(({ label, onClick }, i) =>
   el('button', { type: 'button', class: i ? 'btn' : 'btn btn-primary', onclick: onClick }, label)));
 
@@ -75,7 +87,7 @@ function reasonSection(comparison, rules) {
     el('h3', { class: 'reason-title' }, `${title} が${best.percent}%の理由`),
     el('ul', { class: 'plain comments' },
       ...buildBestReasons(best, rival, { rivalIsUser, storedPercent }).map((text) => el('li', {}, text))),
-    el('p', { class: 'caption' }, '100%は全ルートの中で一番という意味で、上がれる確率ではありません。'),
+    el('p', { class: 'caption' }, `100%は全ルートの中で一番という意味で、上がれる確率ではありません。${best.setup ? '投げる順は%に影響しません。' : ''}`),
   ];
 }
 
@@ -127,6 +139,21 @@ function failureSections({ score, darts, route }, rules) {
   ];
 }
 
+const routeMetrics = ({ finishProb, straightProb, followRate, leaveScore }) => [
+  metric('このラウンドで上がれる確率', pct(finishProb)),
+  metric('ルートどおり全部入る確率', pct(straightProb)),
+  followRate === null ? null : metric('外しても上がり目が残る割合', pct(followRate)),
+  metric('上がれなかったときの残り数字', leaveText(leaveScore)),
+];
+
+const setupMetrics = ({ planned, planChance, straightProb, averageGain, nextProb, score }) => [
+  metric('狙いどおりなら残る点数', String(planned)),
+  metric('その点数から次に上がれる確率', planChance > 0 ? pct(planChance) : '上がれない'),
+  metric('3投とも狙いどおりに入る確率', pct(straightProb)),
+  metric('外れも含めた平均の残り', `約${Math.round(score - averageGain)}`),
+  metric('外れも含めて次に上がれる見込み', pct(nextProb)),
+];
+
 /**
  * 練習の評価の詳細。出題直後と履歴の両方で使う。
  * @param {object} options.record 表示する回答。pass でなく evaluation が null なら失敗の表示
@@ -137,7 +164,6 @@ export function renderEvaluation(section, { record, best, comparison, rules, fli
   const { evaluation, pass, hint, score } = record;
   const kicker = [context, `残り ${score}`, hint && 'ヒントあり'].filter(Boolean).join('・');
   const parts = [
-    actionBar(actions),
     el('p', { class: 'kicker' }, el('span', { class: 'mode-tag' }, MODE_LABELS.practice), kicker),
   ];
   if (saveFailed) parts.push(el('p', { class: 'save-failed', role: 'alert' }, '履歴を保存できませんでした'));
@@ -151,29 +177,26 @@ export function renderEvaluation(section, { record, best, comparison, rules, fli
   } else if (!evaluation) {
     parts.push(...failureSections(record, rules), ...bestOnlySections(best, comparison, rules, flight));
   } else {
-    const { percent, finishProb, straightProb, followRate, leaveScore, steps, route } = evaluation;
+    const { percent, setup, steps, route } = evaluation;
+    const comments = buildComments(evaluation);
     const rank = evaluation.grade;
     parts.push(
       verdict(rank.rank, rank.label, percent),
       el('p', { class: 'route-line' }, routeText(route, rules)),
       el('p', { class: 'note' }, `${FLIGHTS[flight].label}フライト基準。最善ルートを100%としたモデル推定です。`),
-      ...axisSection(routeAxes(evaluation, comparison.best), AXIS_NOTES,
+      ...comments.summary.map((text) => el('p', { class: 'summary' }, text)),
+      ...axisSection(routeAxes(evaluation, comparison.best), setup ? SETUP_NOTES : AXIS_NOTES,
         '1番のおすすめを100点とした比です(上回っても100点)。%は総合の式で計算するので、5軸の平均とは一致しません。'),
-      el('h2', {}, 'このルートの中身'),
-      el('dl', { class: 'metrics' },
-        metric('このターンで上がれる確率', pct(finishProb)),
-        metric('ルートどおり全部入る確率', pct(straightProb)),
-        followRate === null || followRate === undefined ? null : metric('外しても上がり目が残る割合', pct(followRate)),
-        metric('上がれなかったときの残り数字', leaveText(leaveScore))),
-      el('ul', { class: 'plain comments', 'aria-label': '解説' },
-        ...buildComments(evaluation).map((text) => el('li', {}, text))),
-      el('h2', {}, '1投ごと'),
+      el('h2', {}, '1投ごとの詳細'),
       el('ol', { class: 'plain' }, ...steps.map((step, i) =>
         el('li', { class: 'throw' },
           el('div', { class: 'throw-head' },
             el('span', {}, `${i + 1}投目 ${shortName(step.seg, rules)} (${step.before} → ${step.after})`),
             el('span', {}, `命中 ${pct(step.hitProb)}`)),
+          i === comments.hardest ? el('p', { class: 'situation' }, 'このルートで一番難しい投') : null,
           el('ul', {}, ...step.misses.map((miss) => el('li', {}, missText(miss, rules, score))))))),
+      el('h2', {}, 'このルートの中身'),
+      el('dl', { class: 'metrics' }, ...(setup ? setupMetrics(evaluation) : routeMetrics(evaluation))),
       el('h2', {}, 'おすすめルート'),
       bestList(best, rules),
       ...reasonSection(comparison, rules),
@@ -182,7 +205,7 @@ export function renderEvaluation(section, { record, best, comparison, rules, fli
   }
 
   section.classList.remove('is-match');
-  section.replaceChildren(...parts);
+  section.replaceChildren(...parts, actionBar(actions));
 }
 
 /* ---- 履歴 ---- */

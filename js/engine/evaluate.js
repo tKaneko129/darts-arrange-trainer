@@ -1,6 +1,7 @@
 /** ルートの価値計算と評価 %。仕様は doc/evaluation.md。 */
 import { aimPoint } from './board.js';
-import { applyDart, listTargets, validateRoute } from './rules.js';
+import { applyDart, isSetupScore, listTargets, scoreOf, validateRoute } from './rules.js';
+import { createSetupModel } from './setup.js';
 
 const LEAVE_WEIGHT = 0.25;
 // J = U * straightProb ^ ROUTE_WEIGHT * leaveScore ^ LEAVE_SCORE_WEIGHT
@@ -38,6 +39,17 @@ export function routeAxes(evaluation, best) {
     label,
     score: mine === null || top === null ? null : top > 0 ? Math.min(1, mine / top) ** power : 1,
   });
+  if (evaluation.setup) {
+    // 次のラウンドで上がれる見込みがほとんどない点数では、比べても意味がない
+    const next = (e) => (best.nextProb >= 0.001 ? e.nextProb : null);
+    return [
+      axis('plan', '計画', evaluation.planValue, best.planValue),
+      axis('aim', '狙い', evaluation.straightProb, best.straightProb, 0.5),
+      axis('gain', '点の削り', evaluation.averageGain, best.averageGain),
+      axis('cover', '外れへの備え', evaluation.missValue, best.missValue),
+      axis('leave', '残し方', next(evaluation), next(best)),
+    ];
+  }
   return [
     axis('plan', '計画', evaluation.finishProb, best.finishProb),
     axis('aim', '狙い', evaluation.straightProb, best.straightProb, 0.5),
@@ -128,7 +140,7 @@ export function createEvaluator(rules, hitTable) {
     return { value: best, target };
   }
 
-  // 立て直しの価値を持つモデル。end(残り) はターン終了時、bust はバースト時の価値
+  // 立て直しの価値を持つモデル。end(残り) はラウンド終了時、bust はバースト時の価値
   function createModel(end, bust) {
     const memo = new Map();
     const afterMemo = new Map();
@@ -156,7 +168,7 @@ export function createEvaluator(rules, hitTable) {
     return { after, choose };
   }
 
-  // V: このターンで上がる確率だけを見るモデル。finishProb と残し目に使う
+  // V: このラウンドで上がる確率だけを見るモデル。finishProb と残し目に使う
   const finishModel = createModel(() => 0, 0);
   const turnValue = (r) => (r > MAX_TURN_SCORE ? 0 : finishModel.choose(TURN_DARTS, r).value);
   const leaveValue = (r) => LEAVE_WEIGHT * turnValue(r);
@@ -170,7 +182,7 @@ export function createEvaluator(rules, hitTable) {
     return turnValue(r) / maxTurnValue;
   }
 
-  // W はバースト時の価値がターン開始点に依存するため s0 ごとに持つ
+  // W はバースト時の価値がラウンド開始点に依存するため s0 ごとに持つ
   const turnModels = new Map();
   function turnModel(s0) {
     let model = turnModels.get(s0);
@@ -182,7 +194,34 @@ export function createEvaluator(rules, hitTable) {
     return model;
   }
 
-  // k 本持って r で t を狙い、以後は W の方針で投げたとき、上がれずにターンが終わる場合の残り数字の良さ
+  // 残り r から先の上がりやすさ。次のラウンドで上がる確率に、その次のラウンドの分を LEAVE_WEIGHT で加える
+  const futureValue = (r) => turnModel(r).choose(TURN_DARTS, r).value;
+
+  // 上がれない点数で、残す数字を作る 3 投のモデル
+  const setupModels = new Map();
+  function setupModel(s0) {
+    let model = setupModels.get(s0);
+    if (!model) {
+      model = createSetupModel({
+        targets: candidates.map((t) => targets[t]),
+        spread: (seg) => {
+          const list = new Map();
+          rows[segIndex.get(seg)].forEach((p, s) => {
+            const points = scoreOf(segments[s], rules);
+            if (p > 0) list.set(points, (list.get(points) ?? 0) + p);
+          });
+          return list;
+        },
+        future: futureValue,
+        nextFinish: turnValue,
+        after: (total) => (s0 - total < 1 || (s0 - total === 1 && rules.out !== 'open') ? s0 : s0 - total),
+      });
+      setupModels.set(s0, model);
+    }
+    return model;
+  }
+
+  // k 本持って r で t を狙い、以後は W の方針で投げたとき、上がれずにラウンドが終わる場合の残り数字の良さ
   function createLeaveScore(model, s0) {
     const memo = new Map();
     // p: 上がれずに終わる確率、q: そのときの N(残り) の確率加重和
@@ -307,7 +346,8 @@ export function createEvaluator(rules, hitTable) {
     const key = `${score}:${darts}:${limit}`;
     let list = bestCache.get(key);
     if (!list) {
-      list = reachable(darts, score) ? topRoutes(score, darts, limit) : [];
+      if (isSetupScore(score, darts)) list = setupModel(score).rank(limit, (seg) => scoreOf(seg, rules));
+      else list = reachable(darts, score) ? topRoutes(score, darts, limit) : [];
       bestCache.set(key, list);
     }
     return list;
@@ -316,10 +356,13 @@ export function createEvaluator(rules, hitTable) {
   const toPercent = (j, max) => (max > 0 ? Math.min(100, Math.round((100 * j) / max)) : 0);
 
   function summarize(score, darts, item, max) {
+    const setup = isSetupScore(score, darts);
     return {
       route: item.route.slice(),
       percent: toPercent(item.j, max),
-      finishProb: clamp(routeStats(finishModel, score, item.route, darts).u),
+      // 上がれない点数では、狙いどおりに残る点数
+      planned: setup ? item.route.reduce((r, seg) => r - scoreOf(seg, rules), score) : null,
+      finishProb: setup ? 0 : clamp(routeStats(finishModel, score, item.route, darts).u),
     };
   }
 
@@ -367,22 +410,13 @@ export function createEvaluator(rules, hitTable) {
   }
 
   function bestRoutes(score, { darts = 3, limit = 3 } = {}) {
-    if (!canFinish(score, darts) || limit < 1) return [];
+    if (!(canFinish(score, darts) || (Number.isInteger(score) && isSetupScore(score, darts))) || limit < 1) return [];
     const list = ranked(score, darts, limit);
     return list.map((item) => summarize(score, darts, item, list[0].j));
   }
 
-  function evaluate(score, route, { darts = 3 } = {}) {
-    const check = validateRoute(score, route, rules, darts);
-    if (!check.ok) return { ok: false, reason: check.reason };
-
-    const top = ranked(score, darts, 1)[0];
-    const model = turnModel(score);
-    const { u, straight, last } = routeStats(model, score, route, darts);
-    const leaveScore = model.leaveScore(...last);
-    // fat の SB を含むルートは候補外でも DB と同値なので、最大値は top で足りる
-    const percent = toPercent(scoreJ(u, straight, leaveScore), top.j);
-
+  // 狙いどおりに進めたときの各投と、外れ方
+  function stepsOf(score, route, darts) {
     let r = score;
     let reach = 1;
     let missTotal = 0;
@@ -405,7 +439,7 @@ export function createEvaluator(rules, hitTable) {
           missTotal += reach * prob;
           if (possible) missFollow += reach * prob;
         }
-        // この外れでターンが終わるなら、次のターンに残る数字の良さを付ける
+        // この外れでラウンドが終わるなら、次のラウンドに残る数字の良さを付ける
         const ends = o.status === 'bust' || (left === 0 && o.status === 'continue');
         misses.push({
           seg: segments[s], prob, status: o.status, remaining: o.remaining, canFinish: possible,
@@ -419,8 +453,47 @@ export function createEvaluator(rules, hitTable) {
       r = step.after;
       return step;
     });
+    return { steps, straightProb: clamp(reach), followRate: missTotal > 1e-12 ? clamp(missFollow / missTotal) : null };
+  }
 
-    const evaluation = {
+  function evaluateSetup(score, route, darts) {
+    const top = ranked(score, darts, 1)[0];
+    const { steps, straightProb } = stepsOf(score, route, darts);
+    const planned = steps[steps.length - 1].after;
+    // fat の SB は DB と同じ狙い
+    const aims = route.map((seg) => (fatBull && seg === 'SB' ? 'DB' : seg));
+    const { j, ...parts } = setupModel(score).measure(aims, planned, straightProb);
+    const percent = toPercent(j, top.j);
+    return {
+      ok: true,
+      reason: null,
+      setup: true,
+      score,
+      route: route.slice(),
+      darts,
+      percent,
+      grade: grade(percent),
+      planned,
+      straightProb,
+      ...parts,
+      steps,
+      best: summarize(score, darts, top, top.j),
+      bullAsOne: fatBull && rules.out !== 'double',
+    };
+  }
+
+  function evaluate(score, route, { darts = 3 } = {}) {
+    const check = validateRoute(score, route, rules, darts);
+    if (!check.ok) return { ok: false, reason: check.reason };
+    if (isSetupScore(score, darts)) return evaluateSetup(score, route, darts);
+
+    const top = ranked(score, darts, 1)[0];
+    const model = turnModel(score);
+    const { u, straight, last } = routeStats(model, score, route, darts);
+    const leaveScore = model.leaveScore(...last);
+    // fat の SB を含むルートは候補外でも DB と同値なので、最大値は top で足りる
+    const percent = toPercent(scoreJ(u, straight, leaveScore), top.j);
+    return {
       ok: true,
       reason: null,
       score,
@@ -429,16 +502,13 @@ export function createEvaluator(rules, hitTable) {
       percent,
       grade: grade(percent),
       finishProb: clamp(routeStats(finishModel, score, route, darts).u),
-      straightProb: clamp(reach),
-      followRate: missTotal > 1e-12 ? clamp(missFollow / missTotal) : null,
       leaveScore: clamp(leaveScore),
-      steps,
+      ...stepsOf(score, route, darts),
       best: summarize(score, darts, top, top.j),
       factors: factorsOf(u, straight, leaveScore),
+      // 解説で DB を「BULL」と表記するかどうか (UI の表記と合わせる)
+      bullAsOne: fatBull && rules.out !== 'double',
     };
-    // 解説で DB を「BULL」と表記するかどうか (UI の表記と合わせる)
-    evaluation.bullAsOne = fatBull && rules.out !== 'double';
-    return evaluation;
   }
 
   const finishChance = (score, darts = 3) =>
@@ -450,14 +520,16 @@ export function createEvaluator(rules, hitTable) {
     const key = `${start}|${opponentChance}`;
     let model = matchModels.get(key);
     if (!model) {
-      const end = (r) => (1 - opponentChance) * turnValue(r);
+      // 上がれない点数からは、次のラウンドでもまだ上がれないことがあるので、その先まで見る
+      const worth = isSetupScore(start) ? futureValue : turnValue;
+      const end = (r) => (1 - opponentChance) * worth(r);
       model = createModel(end, end(start));
       matchModels.set(key, model);
     }
     return model;
   }
 
-  // 価値が最善の選び方を続けたときに、このターンで上がれず次のターンで上がる確率
+  // 価値が最善の選び方を続けたときに、このラウンドで上がれず次のラウンドで上がる確率
   const nextCaches = new Map();
   function nextAfter(start, opponentChance, darts, remaining) {
     const model = matchModel(start, opponentChance);
@@ -486,12 +558,13 @@ export function createEvaluator(rules, hitTable) {
     const finishes = finishModel.after(darts, remaining);
     const nexts = nextAfter(start, opponentChance, darts, remaining);
     const outcomes = outcomesAt(remaining);
+    const far = isSetupScore(start);
     const sum = (row, list) => row.reduce((total, p, s) => total + p * list[s], 0);
     return candidates
       .map((t) => {
         const value = sum(rows[t], values);
         const next = sum(rows[t], nexts);
-        const finish = clamp(value - (1 - opponentChance) * next);
+        const finish = far ? 0 : clamp(value - (1 - opponentChance) * next);
         const hit = rows[t].reduce((total, p, s) => total + (isHit(outcomes, t, s) ? p : 0), 0);
         const missed = rows[t].reduce((total, p, s) => total + (isHit(outcomes, t, s) ? 0 : p * values[s]), 0);
         return {
@@ -499,8 +572,11 @@ export function createEvaluator(rules, hitTable) {
           value,
           finishProb: clamp(sum(rows[t], finishes)),
           finish,
-          // 上がれなかったときに、次のターンで上がれる確率。ほぼ必ず上がれるなら null
-          leave: finish < 0.98 ? clamp(next / (1 - finish)) : null,
+          // 上がれなかったときの、残る数字の価値。上がれない点数から始めたときはその先まで見た価値、
+          // それ以外は次のラウンドで上がれる確率。ほぼ必ず上がれるなら null
+          leave: far ? clamp(value / (1 - opponentChance)) : finish < 0.98 ? clamp(next / (1 - finish)) : null,
+          // 上がれずに、次のラウンドで上がる確率
+          next: clamp(next),
           hit: clamp(hit),
           // 狙いどおりに入った後と、外れた後の価値
           hitValue: hit > 1e-9 ? clamp((value - missed) / hit) : 0,

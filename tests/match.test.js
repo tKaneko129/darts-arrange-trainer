@@ -123,7 +123,8 @@ test('best choices score 100 whatever the darts do', () => {
       if (status === 'finish') equal([e.finished, e.remaining, e.leaveChance], [true, 0, null]);
       if (status === 'bust') equal([e.bust, e.remaining], [true, score]);
       const comments = buildMatchComments(e);
-      assert(comments.length === 1 + throws.length && comments.every((c) => !/NaN|undefined|null/.test(c)), comments.join(' / '));
+      const texts = [comments.summary, ...comments.throws];
+      assert(texts.length === 1 + throws.length && texts.every((c) => c && !/NaN|undefined|null/.test(c)), texts.join(' / '));
     }
   }
 });
@@ -141,11 +142,11 @@ test('situation tells whether to attack or to leave', () => {
   // 90 -> 70 -> 50、最後の 1 投
   const last = (opponent, aim) => {
     const e = judgeTurn(ev, rules, { score: 90, opponent, throws: T(['S20'], ['S20'], [aim, 'S10']) });
-    return { step: e.steps[2], text: buildMatchComments(e).find((c) => c.includes('3投目は')) ?? '' };
+    return { step: e.steps[2], text: buildMatchComments(e).throws[2] };
   };
   const calm = last(250, 'DB');
   equal([calm.step.situation.side, calm.step.situation.attack], ['leave', 'DB']);
-  assert(calm.step.choice < 1 && calm.text.includes('次に良い数字を残す場面') && !calm.text.includes('このターンで上がれる確率は'), calm.text);
+  assert(calm.step.choice < 1 && calm.text.includes('良い判断でした') && !calm.text.includes('このラウンドで上がれる確率は'), calm.text);
   const pressed = last(40, 'DB');
   equal([pressed.step.situation.side, pressed.step.choice], ['attack', 1]);
   // 同じ的でも、相手しだいで点数が変わる
@@ -214,7 +215,36 @@ test('a turn that can no longer finish is judged by what it leaves', () => {
   // 最後の 1 投の見込みは、着弾ごとの「次に上がる確率」の平均
   const expected = Object.entries(s.table.rows.S2).reduce((sum, [seg, p]) => sum + p * ref.next(applyDart(99, seg, s.rules).remaining), 0);
   close(poor.steps[2].nextChance, expected, 1e-9);
-  assert(buildMatchComments(poor).some((c) => c.includes('もう上がれない') && c.includes('次のターンで上がれる見込み')));
+  assert(buildMatchComments(poor).throws[2].includes('次のラウンドで上がれる見込み'));
+  assert(buildMatchComments(poor).summary.includes('良い判断は'));
+});
+
+test('a score that cannot finish is judged by the numbers left for later rounds', () => {
+  for (const [out, bull, flight] of [['open', 'fat', 'BB'], ['double', 'separate', 'SA']]) {
+    const s = setup(out, bull, flight);
+    for (const score of [181, 230, 301, 360]) {
+      const play = (pick, opponent) => {
+        const throws = [];
+        let remaining = score;
+        for (let k = 3; k > 0; k--) {
+          const list = s.ev.choices(k, remaining, { start: score, opponentChance: s.ev.finishChance(opponent) });
+          assert(list.every((c) => c.finish === 0 && c.finishProb === 0 && c.value >= 0));
+          const aim = pick(list);
+          throws.push({ aim, hit: 'S20' });
+          remaining -= 20;
+        }
+        return judgeTurn(s.ev, s.rules, { score, opponent, throws });
+      };
+      const best = play((list) => list[0].seg, 40);
+      equal(best.percent, 100, `${out} ${score}`);
+      equal(best.steps.map((x) => x.situation.side), ['setup', 'setup', 'setup']);
+      equal([best.finishChance, best.finished, best.remaining], [0, false, score - 60]);
+      // 上がれないので、相手の残りで点は変わらない
+      const poor = play(() => 'S1', 40);
+      assert(poor.percent < 30, `${out} ${score} ${poor.percent}`);
+      equal(play(() => 'S1', 250).percent, poor.percent);
+    }
+  }
 });
 
 test('both bulls count as one aim with a fat bull', () => {

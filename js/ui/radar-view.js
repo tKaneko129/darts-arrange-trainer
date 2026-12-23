@@ -32,10 +32,14 @@ function createRadar(axes) {
     const [x, y] = at(i, RADIUS);
     root.append(svg('line', { x1: 0, y1: 0, x2: x, y2: y, class: 'radar-spoke' }));
   });
-  // 採点なしの軸は飛ばして結ぶ
-  const points = axes.map(({ score }, i) => (score === null ? null : at(i, RADIUS * score))).filter(Boolean);
-  root.append(svg('polygon', { points: path(points), class: 'radar-area' }));
-  for (const [x, y] of points) root.append(svg('circle', { cx: x, cy: y, r: 4, class: 'radar-dot' }));
+  // 採点なしの軸をまたぐ辺は引かない。塗りは中心へ折り返す
+  const points = axes.map(({ score }, i) => (score === null ? null : at(i, RADIUS * score)));
+  root.append(svg('polygon', { points: path(points.map((point) => point ?? [0, 0])), class: 'radar-area' }));
+  points.forEach((point, i) => {
+    const next = points[(i + 1) % points.length];
+    if (point && next) root.append(svg('polyline', { points: path([point, next]), class: 'radar-edge' }));
+  });
+  for (const [x, y] of points.filter(Boolean)) root.append(svg('circle', { cx: x, cy: y, r: 4, class: 'radar-dot' }));
   axes.forEach(({ label, score }, i) => {
     const [x, y] = at(i, RADIUS + 14);
     const anchor = Math.abs(x) < 1 ? 'middle' : x > 0 ? 'start' : 'end';

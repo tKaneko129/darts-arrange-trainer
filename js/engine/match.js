@@ -1,4 +1,4 @@
-/** 実践モード: 着弾の抽選、相手の残り点数、1 ターンの評価。式は doc/evaluation.md の 7 章。 */
+/** 実践モード: 着弾の抽選、相手の残り点数、1 ラウンドの評価。式は doc/evaluation.md の 7 章。 */
 import { grade } from './evaluate.js';
 import { applyDart, listTargets } from './rules.js';
 import { pct } from './comments.js';
@@ -51,9 +51,9 @@ const pointsOf = (value, max) => (max > 0 ? Math.min(1, (value / max) ** CHOICE_
 
 /**
  * その投に求められる判断。
- * side: 'setup' このターンではもう上がれず、残す点数だけを考える / 'attack' 上がりにいく /
+ * side: 'setup' このラウンドではもう上がれず、残す点数だけを考える / 'attack' 上がりにいく /
  * 'leave' 上がりより残す点数を優先。どちらを選んでも大差ない投は null
- * attack: このターンで上がる確率が最大の的、leave: 相手が絶対に上がれないと仮定したときに最善の的
+ * attack: このラウンドで上がる確率が最大の的、leave: 相手が絶対に上がれないと仮定したときに最善の的
  */
 function situationOf(evaluator, darts, remaining, start, list) {
   const calm = evaluator.choices(darts, remaining, { start, opponentChance: 0 });
@@ -87,7 +87,7 @@ function aspectsOf(mine, best, choice, opponentChance) {
 const isBull = (seg) => seg === 'SB' || seg === 'DB';
 
 /**
- * 1 ターンを評価する。
+ * 1 ラウンドを評価する。
  * @param {object} evaluator createEvaluator の戻り値
  * @param {{score:number, opponent:number, throws:{aim:string, hit:string}[]}} turn
  */
@@ -115,9 +115,8 @@ export function judgeTurn(evaluator, rules, { score, opponent, throws }) {
       return other.status === wanted.status && other.remaining === wanted.remaining;
     };
     const left = DARTS - steps.length;
-    // このターンで上がれずに、次のターンで上がる見込み。以後の投で上がり方が変わるときは求めない
-    const nextChance = ({ value, finishProb }) => (left === 1 || list.every((item) => item.finishProb <= 0)
-      ? Math.max(0, value - finishProb) / (1 - rival.chance) : null);
+    // このラウンドで上がれずに、次のラウンドで上がる見込み。以後の投で上がり方が変わるときは求めない
+    const nextChance = ({ next }) => (left === 1 || list.every((item) => item.finishProb <= 0) ? next : null);
     steps.push({
       aim,
       hit,
@@ -168,41 +167,36 @@ export function judgeTurn(evaluator, rules, { score, opponent, throws }) {
   };
 }
 
-const SCENES = {
-  setup: 'もう上がれないので、次に残す点数を決める場面です。',
-  attack: 'この戦況では、残す点数より上がりにいく方を優先する場面です。',
-  leave: 'この戦況では、上がりにいくより次に良い数字を残す場面です。',
-};
-
 // 選んだ的と最善の的の差を、確率で説明する
 function reasonOf(step, best) {
   const side = step.situation?.side;
   const differs = (key) => step[key] !== null && best[key] > step[key] && pct(best[key]) !== pct(step[key]);
-  const next = () => `次のターンで上がれる見込みは${pct(step.nextChance)}と${pct(best.nextChance)}です。`;
+  const next = () => `次のラウンドで上がれる見込みは${pct(step.nextChance)}と${pct(best.nextChance)}です。`;
   if ((side === 'setup' || side === 'leave') && differs('nextChance')) return next();
-  if (side !== 'leave' && differs('finishProb')) return `このターンで上がれる確率は${pct(step.finishProb)}と${pct(best.finishProb)}です。`;
-  return differs('nextChance') ? next() : '上がれなかったときに良い数字が残りやすくなります。';
+  if (side !== 'leave' && differs('finishProb')) return `このラウンドで上がれる確率は${pct(step.finishProb)}と${pct(best.finishProb)}です。`;
+  return differs('nextChance') ? next() : '次のラウンド以降に上がりやすい数字が残りやすくなります。';
 }
 
-/** 実践の解説。相手の状況と、1 投ごとの判断 */
+/**
+ * 実践の解説。summary は総評、throws は投ごとの判断の文。
+ * @returns {{summary:string, throws:string[]}}
+ */
 export function buildMatchComments(evaluation) {
-  const { steps, opponent, bullAsOne } = evaluation;
-  const name = (seg) => (seg === 'MISS' ? '盤外' : bullAsOne && isBull(seg) ? 'BULL' : seg);
-  const comments = [opponent.chance > 0
-    ? `相手は残り${opponent.score}で、次に上がる確率は${pct(opponent.chance)}です。`
-    : `相手は残り${opponent.score}で、次は上がれません。`];
-
-  steps.forEach((step, i) => {
-    const good = step.choice >= GOOD_CHOICE;
-    const previous = steps[i - 1];
-    const lead = previous
-      ? `${i}投目は${previous.onTarget ? `狙いどおり${name(previous.hit)}` : `${name(previous.hit)}に外れて`}、残り${step.before}。` : '';
-    const scene = step.situation ? SCENES[step.situation.side] : '';
+  const { steps, axes, bullAsOne } = evaluation;
+  const name = (seg) => (bullAsOne && isBull(seg) ? 'BULL' : seg);
+  const good = steps.filter((step) => step.choice >= GOOD_CHOICE).length;
+  const throws = steps.map((step) => {
+    if (step.choice >= GOOD_CHOICE) return '良い判断でした。';
     const [best] = step.best;
-    const verdict = good
-      ? `${i + 1}投目の${name(step.aim)}は良い判断でした。`
-      : `${i + 1}投目は${name(step.aim)}より${name(best.seg)}が良い判断でした。${reasonOf(step, best)}`;
-    comments.push(`${lead}${scene}${verdict}`);
+    return `${name(step.aim)}より${name(best.seg)}が良い判断でした。${reasonOf(step, best)}`;
   });
-  return comments;
+  let summary;
+  if (good === steps.length) summary = steps.length === 1 ? '良い判断でした。' : `${steps.length}投とも良い判断でした。`;
+  else {
+    const worst = steps.reduce((a, b) => (b.choice < a.choice ? b : a));
+    const weak = axes.filter((a) => a.score !== null).reduce((a, b) => (b.score < a.score ? b : a));
+    const where = steps.length === 1 ? '' : `${steps.length}投のうち良い判断は${good}投で、差が一番大きいのは${steps.indexOf(worst) + 1}投目です。`;
+    summary = `${where}5軸では「${weak.label}」に伸びしろがあります。`;
+  }
+  return { summary, throws };
 }
