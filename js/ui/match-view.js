@@ -1,5 +1,5 @@
 // 実践モードの評価画面の組み立て。
-import { FLIGHTS, buildMatchComments, pct } from '../engine/index.js';
+import { FLIGHTS, buildMatchComments, isSetupScore, pct } from '../engine/index.js';
 import { axisSection } from './radar-view.js';
 import { actionBar, metric, verdict } from './screens.js';
 import { el, resultText, shortName } from './state.js';
@@ -13,23 +13,37 @@ const SCENES = {
 const LABELS = { A: '良い判断', D: '見直したい' };
 const AXIS_NOTES = {
   situation: '相手の残りに合わせて、上がりにいくか残すかを選べたか',
-  plan: '1投目が、残りの投と次のターンまで見通した的だったか',
+  plan: '1投目が、残りの投と次のラウンドまで見通した的だったか',
   aim: '腕前に合う入りやすさで、外れても続けられる的だったか',
   adjust: '2・3投目で、実際の残りに合わせて選び直せたか',
-  leave: '上がれなかったときに、次のターンで上がりやすい数字になるか',
+  leave: '上がれなかったときに、次のラウンドで上がりやすい数字になるか',
 };
 const points = (value) => `${Math.round(value * 100)}点`;
 
-function throwItem(step, index, rules) {
+// 1 投の狙い・着弾・残りと、その判断の解説
+function throwItem(step, index, comment, rules) {
   const name = (seg) => shortName(seg, rules);
-  const after = step.status === 'finish' ? '上がり' : step.status === 'bust' ? 'バースト' : step.after;
+  const after = step.status === 'finish' ? '上がり' : step.status === 'bust' ? 'バースト' : `残り${step.after}`;
   return el('li', { class: 'throw' },
     el('div', { class: 'throw-head' },
-      el('span', {}, `${index + 1}投目 狙い ${name(step.aim)} → 着弾 ${name(step.hit)} (${step.before} → ${after})`),
+      el('span', {}, `${index + 1}投目 ${name(step.aim)}狙い`),
       el('span', {}, points(step.choice))),
+    el('p', { class: 'throw-move' },
+      `${step.onTarget ? '狙いどおり' : `${name(step.hit)}に外れて`}、残り${step.before} → ${after}`),
     step.situation ? el('p', { class: 'situation' }, SCENES[step.situation.side]) : null,
-    el('p', { class: 'best-targets' },
-      `この場面で良い的: ${step.best.map((item) => `${name(item.seg)} ${points(item.choice)}`).join('・')}`));
+    el('p', { class: 'throw-text' }, comment));
+}
+
+// その場面で価値の高い的の上位。選んだ的は色を変える
+function sceneItem(step, index, rules) {
+  return el('li', { class: 'scene' },
+    el('p', { class: 'scene-head' }, `${index + 1}投目 残り${step.before}`),
+    el('ol', {}, ...step.best.map(({ seg, choice }) => {
+      const mine = shortName(seg, rules) === shortName(step.aim, rules);
+      return el('li', { class: mine ? 'is-mine' : '' },
+        el('b', {}, shortName(seg, rules)), el('span', {}, points(choice)),
+        mine ? el('span', { role: 'img', 'aria-label': '選んだ的' }, '✓') : null);
+    })));
 }
 
 /**
@@ -42,9 +56,9 @@ export function renderMatchEvaluation(section, { evaluation, currentPercent = ev
   const { score, percent, finished, bust, remaining, finishChance, leaveChance, opponent, steps } = evaluation;
   const rank = evaluation.grade;
   const status = finished ? 'finish' : bust ? 'bust' : 'continue';
+  const comments = buildMatchComments(evaluation);
   section.classList.add('is-match');
   section.replaceChildren(...[
-    actionBar(actions),
     el('p', { class: 'kicker' }, el('span', { class: 'mode-tag' }, '実践'),
       [context, `残り ${score}`, `相手 残り ${opponent.score}`].filter(Boolean).join('・')),
     saveFailed ? el('p', { class: 'save-failed', role: 'alert' }, '履歴を保存できませんでした') : null,
@@ -52,16 +66,19 @@ export function renderMatchEvaluation(section, { evaluation, currentPercent = ev
     el('p', { class: 'note' }, `${FLIGHTS[flight].label}フライト基準のモデル推定です。`),
     currentPercent === percent ? null
       : el('p', { class: 'note' }, `保存した後に計算方法が変わりました。今の計算では${currentPercent}%です。以下は今の計算の値です。`),
+    el('p', { class: 'summary' }, comments.summary),
     ...axisSection(evaluation.axes, AXIS_NOTES, 'その場面で最善の的を100点とした比で、%は5軸の平均です。'),
     steps.length > 1 ? null : el('p', { class: 'note' }, '1投で終わったので、着弾後の判断は採点しません。'),
-    el('ul', { class: 'plain comments', 'aria-label': '解説' },
-      ...buildMatchComments(evaluation).map((text) => el('li', {}, text))),
+    el('h2', {}, '1投ごとの詳細'),
+    el('ol', { class: 'plain' }, ...steps.map((step, i) => throwItem(step, i, comments.throws[i], rules))),
     el('h2', {}, '戦況'),
     el('dl', { class: 'metrics' },
-      metric('このターンで上がる見込み(投げる前)', pct(finishChance)),
-      leaveChance === null ? null : metric('残った点数で次に上がる確率', pct(leaveChance)),
-      metric('相手が次に上がる確率', opponent.chance > 0 ? pct(opponent.chance) : opponent.label)),
-    el('h2', {}, '1投ごと'),
-    el('ol', { class: 'plain' }, ...steps.map((step, i) => throwItem(step, i, rules))),
+      metric('相手の残り点数', String(opponent.score)),
+      metric('相手が次に上がる確率', opponent.chance > 0 ? pct(opponent.chance) : opponent.label),
+      metric('このラウンドで上がる見込み(投げる前)', isSetupScore(score) ? '上がれない' : pct(finishChance)),
+      leaveChance === null ? null : metric('残った点数で次に上がる確率', leaveChance > 0 ? pct(leaveChance) : '上がれない')),
+    el('h2', {}, '場面ごとの良い狙い'),
+    el('ol', { class: 'plain' }, ...steps.map((step, i) => sceneItem(step, i, rules))),
+    actionBar(actions),
   ].filter(Boolean));
 }

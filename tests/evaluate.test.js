@@ -26,7 +26,7 @@ test('evaluate rejects invalid routes', () => {
   const { ev } = evaluatorFor('double', 'fat');
   equal(ev.evaluate(40, ['T20']), { ok: false, reason: 'bust' });
   equal(ev.evaluate(100, ['T20']), { ok: false, reason: 'incomplete' });
-  equal(buildComments(ev.evaluate(100, ['T20'])), []);
+  equal(buildComments(ev.evaluate(100, ['T20'])), { summary: [], hardest: null });
 });
 
 test('grades', () => {
@@ -55,7 +55,7 @@ test('best route is 100 and all values are in range', () => {
           assert(e.steps.every((s) => (s.misses.some((m) => m.group)
             ? s.misses.length <= 2 : s.misses.length >= 3)));
           const c = buildComments(e);
-          assert(c.length >= 1 && c.length <= 4);
+          assert(c.summary.length === 1 && (c.hardest === null || e.steps.every((s) => s.hitProb >= e.steps[c.hardest].hitProb)));
           assert(e.leaveScore >= 0 && e.leaveScore <= 1);
         });
         if (best.length > 0) equal(best[0].percent, 100);
@@ -314,17 +314,9 @@ test('leave labels', () => {
   equal([1, 0.8, 0.79, 0.6, 0.59, 0].map(leaveLabel), ['良い', '良い', '普通', '普通', '悪い', '悪い']);
 });
 
-test('comment about the last dart when the route uses every dart', () => {
-  const { ev } = evaluatorFor('double', 'separate');
-  const used = buildComments(ev.evaluate(52, ['S20', 'D16'], { darts: 2 }));
-  const leaveSentence = (c) => c.startsWith('2投目のD16が') && c.endsWith('残りです。');
-  assert(used.some(leaveSentence), used.join(' / '));
-  assert(!buildComments(ev.evaluate(52, ['S20', 'D16'])).some(leaveSentence));
-});
-
 // 理由の文の形と、並べた数値の大小が「勝ち・負け」と合うことを調べる
 function checkReasons(ev, best, rival, where) {
-  const comments = buildComments(best);
+  const comments = buildComments(best).summary;
   assert(comments.length >= 1 && comments.every((c) => c && !/NaN|undefined|null/.test(c)), `${where}: ${comments}`);
   for (const { seg, misses } of best.steps) {
     if (seg !== 'DB' && !(seg === 'SB' && best.bullAsOne)) continue;
@@ -457,7 +449,6 @@ test('a bull miss groups the twenty singles into one entry', () => {
   close(group.totalProb, 20 * group.prob, 1e-12);
   equal([group.minRemaining, group.maxRemaining, group.leaveCounts], [41, 60, null]);
   equal(group.finishable, singles.filter((s) => ev.canFinish(61 - scoreOf(s, rules), 2)).length);
-  assert(buildComments(e).some((c) => c.startsWith('1投目のBULLが外れると、1〜20に同じ確率で散ります。')));
 });
 
 test('a last dart bull miss counts the numbers left by quality', () => {
@@ -471,7 +462,6 @@ test('a last dart bull miss counts the numbers left by quality', () => {
     const group = groupOf(e.steps[2]);
     equal(group.leaveCounts, expected);
     equal([group.minRemaining, group.maxRemaining, group.finishable], [30, 49, 0]);
-    assert(buildComments(e).some((c) => c.startsWith('3投目の') && c.includes('残り数字は')), buildComments(e).join(' / '));
   }
 });
 

@@ -11,10 +11,16 @@ test('quiz stays in range, finishable, without repeats', () => {
     equal(quiz.length, 20);
     for (const q of quiz) {
       assert(q.score >= range.min && q.score <= range.max && q.darts === 3);
-      assert(evaluator().canFinish(q.score));
+      assert(q.score > 180 || evaluator().canFinish(q.score));
     }
     equal(new Set(quiz.map((q) => q.score)).size, 20);
   }
+});
+
+test('scores above 180 are asked although they cannot finish', () => {
+  const far = createQuiz({ evaluator: evaluator(), range: '181-360' });
+  equal(far.map((q) => q.score).sort((a, b) => a - b), Array.from({ length: 180 }, (_, i) => 181 + i));
+  assert(createQuiz({ evaluator: evaluator(), range: 'all' }).some((q) => q.score > 180));
 });
 
 test('quiz repeats only after the pool is used up', () => {

@@ -10,7 +10,7 @@
 ```
 index.html
 css/style.css
-js/engine/  board.js rules.js accuracy.js evaluate.js comments.js quiz.js match.js index.js
+js/engine/  board.js rules.js accuracy.js evaluate.js setup.js comments.js quiz.js match.js index.js
 js/ui/      main.js state.js history.js attempt.js board-view.js keypad-view.js screens.js match-view.js radar-view.js
 tests/      run.js  *.test.js
 doc/
@@ -37,9 +37,11 @@ segmentAt(x, y)        // 座標 → セグメント
 scoreOf(seg, rules)                 // 点数
 canFinishWith(seg, rules)           // その的で上がれるルールか
 applyDart(remaining, seg, rules)    // { status:'finish'|'continue'|'bust', remaining }  bust の remaining は投げる前の値
+isSetupScore(score, darts = 3)      // このラウンドでは上がれず、次に残す数字を作る点数(181〜360)か
 listTargets(rules)                  // 狙える全セグメント(62 個)
 validateRoute(score, route, rules, darts = 3)
   // { ok, reason: null|'bust'|'incomplete'|'too_many', remainings:number[] }
+  // isSetupScore の点数では、本数を使い切っていれば上がりでなくても ok
 
 // accuracy.js
 FLIGHTS                // { C, CC, B, BB, A, AA, SA } 弱い順。各値は
@@ -52,22 +54,24 @@ buildHitTable(rules, { sigma, ringSigma = sigma })     // { rows: { [target]: { 
 // evaluate.js
 createEvaluator(rules, hitTable)    // 内部でメモ化したオブジェクトを返す
   .canFinish(score, darts = 3)      // 理論上上がれるか
-  .bestRoutes(score, { darts = 3, limit = 3 })  // [{ route, percent, finishProb }] 良い順
+  .bestRoutes(score, { darts = 3, limit = 3 })  // [{ route, percent, finishProb, planned }] 良い順
   .evaluate(score, route, { darts = 3 })        // Evaluation
-  .finishChance(score, darts = 3)   // 最善を選び続けて、そのターンに上がれる確率。180 超は 0
+  .finishChance(score, darts = 3)   // 最善を選び続けて、そのラウンドに上がれる確率。180 超は 0
   .hitProb(aim, accept)             // 着弾が accept(seg) を満たす確率
   .choices(darts, remaining, { start, opponentChance })
-    // その 1 投の的の比較。価値の高い順。start はターン開始時の点数
+    // その 1 投の的の比較。価値の高い順。start はラウンド開始時の点数
     // [{ seg, value, finishProb,
-    //    finish, leave,            以後 value の最善に従うときの、このターンで上がる確率と、上がれなければ次に上がる確率
+    //    finish, leave,            以後 value の最善に従うときの、このラウンドで上がる確率と、上がれなければ次に上がる確率
+    //    next,                     このラウンドで上がれず、次のラウンドで上がる確率
     //    hit, hitValue, missValue  的に入る確率と、入った後・外れた後の価値 }]
+    // start が 180 超のとき leave は、残る数字のその先まで見た価値(evaluation.md の 8 章)
     // leave は finish、missValue は hit がほぼ 1 のとき null
 grade(percent)         // { rank:'S'|'A'|'B'|'C'|'D', label }
 routeAxes(evaluation, best)  // 練習の 5 軸 [{ id, label, score }] 0〜1。best は 1 番のルートの Evaluation
 leaveLabel(score)      // '良い'|'普通'|'悪い'
 
 // comments.js
-buildComments(evaluation)           // 日本語の短い解説 string[](1〜4 件)
+buildComments(evaluation)           // { summary: string[], hardest: number|null } 総評と、一番難しい投の番号
 buildBestReasons(best, rival, { rivalIsUser, storedPercent })
   // 1 番のルートが 100% の理由 string[](1〜4 件)。best と rival は Evaluation。rival は null 可。
   // storedPercent を渡すと、保存時の % と違うときに「今の計算では」と断る
@@ -87,21 +91,21 @@ throwDart(hitTable, aim, rng = Math.random)   // 着弾セグメント(MISS も�
 createOpponent(evaluator, rng = Math.random)  // 相手の残り点数
 describeOpponent(evaluator, score)            // { score, chance, label }
 judgeTurn(evaluator, rules, { score, opponent, throws })   // MatchEvaluation。throws は [{ aim, hit }]
-buildMatchComments(evaluation)                // 日本語の短い解説 string[]
+buildMatchComments(evaluation)                // { summary: string, throws: string[] } 総評と、投ごとの文
 
 // MatchEvaluation
 {
   ok, reason,              // ok=false(途中・終わった後の投・不明な的)のときは以下なし
   score, darts, percent, grade,
-  finished, bust, remaining,        // ターン後の残り。バーストは開始時の点数、上がりは 0
+  finished, bust, remaining,        // ラウンド後の残り。バーストは開始時の点数、上がりは 0
   finishChance,                     // 1 投目の前に、最善を選び続けて上がれる確率
   leaveChance,                      // 残った点数で次に上がる確率。上がりは null
   opponent: { score, chance, label },
   axes: [{ id, label, score }],           // 5 軸 0〜1。採点しない軸は null。画面の並び順
   steps: [{ aspects,                // { situation, aim, leave } この投の 3 軸
             aim, hit, before, after, status, onTarget, hitProb, choice,
-            finishProb,             // その的を狙い、以後最善で、このターンに上がれる確率
-            nextChance,             // このターンで上がれず次のターンで上がる見込み。最後の 1 投か、もう上がれないときだけ。他は null
+            finishProb,             // その的を狙い、以後最善で、このラウンドに上がれる確率
+            nextChance,             // このラウンドで上がれず次のラウンドで上がる見込み。最後の 1 投か、もう上がれないときだけ。他は null
             situation,              // 求められる判断 { side:'setup'|'attack'|'leave', attack, leave }。大差ない投は null
             best: [{ seg, choice, finishProb, nextChance }] }],   // 良い的の上位 3 つ
   bullAsOne
@@ -117,13 +121,25 @@ buildMatchComments(evaluation)                // 日本語の短い解説 string
   leaveScore,              // 0〜1 残り数字の良さ
   steps: [{ seg, before, after, hitProb,
             misses: [{ seg, prob, status, remaining, canFinish,
-                        leaveScore }] }],   // その外れでターンが終わるときだけ数値、他は null
+                        leaveScore }] }],   // その外れでラウンドが終わるときだけ数値、他は null
     // 中心狙いの S1〜S20 は 1 件にまとめる:
     // { group:'singles', prob(1 つあたり), totalProb, minRemaining, maxRemaining, finishable(個数),
     //   leaveCounts: { good, normal, bad } | null }
-  best: { route, percent, finishProb },
+  best: { route, percent, finishProb, planned },   // planned は上がれない点数のときだけ数値
   factors: { value, straight, leave },  // J の 3 要素。積が J(重みを掛けた後の値)
   bullAsOne                // true なら SB/DB を「BULL」と表記する
+}
+```
+
+上がれない点数(`isSetupScore`)の Evaluation は `setup: true` を持ち、`finishProb` `followRate` `leaveScore` `factors` の代わりに次を持つ。
+
+```js
+{
+  planned,                 // 狙いどおりに残る点数
+  planValue, planChance,   // その点数から先の上がりやすさと、次のラウンドで上がる確率
+  nextProb,                // 外れも含めて、次のラウンドで上がる確率
+  averageGain,             // 外れも含めて、平均で減る点数
+  missValue                // 1 投でも外れたときに残る数字の価値の平均。ほぼ必ず入るなら null
 }
 ```
 
@@ -148,7 +164,7 @@ loadHistory(storage)             // Record[] 古い順。検証済み。失敗�
 appendHistory(record, storage)   // 保存できたら true
 clearHistory(storage)            // 消せたら true
 summarize(records)               // { total, scored, average, recentAverage }  平均は対象がなければ null。モードで絞ってから渡す
-replayTurn(score, throws, rules) // 実践の 1 ターンの結果 { status, remaining }。完結したターンでなければ null
+replayTurn(score, throws, rules) // 実践の 1 ラウンドの結果 { status, remaining }。完結したラウンドでなければ null
 reviewQueue(records)             // 復習対象の Record[] 新しい順
 ```
 

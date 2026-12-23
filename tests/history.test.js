@@ -130,6 +130,7 @@ test('history rejects other unfinished routes', () => {
     failed({ percent: 1 }), failed({ route: [] }), failed({ route: ['S20', 'X1'] }),
     failed({ route: ['MISS'] }), failed({ route: ['S1', 'S1', 'S1', 'S1'] }),
     failed({ darts: 1, score: 60 }), failed({ pass: true }),
+    record({ score: 301, route: ['T20', 'T20'], percent: 50 }),
   ];
   equal(loadHistory(fake(JSON.stringify(bad))), []);
 });
@@ -149,6 +150,8 @@ test('history round trips match records', () => {
     match({ t: 3, score: 32, throws: [at('S1'), at('D16', 'T16')] }), // 2 投でバースト
     match({ t: 4, score: 180, opponent: 260 }),
     match({ t: 5, opponent: 2 }),
+    match({ t: 6, score: 360, throws: [at('T20'), at('T20', 'S20'), at('T20', 'MISS')] }),
+    record({ t: 7, score: 301, route: ['T20', 'T20', 'S1'] }),       // 上がれない点数の練習
   ];
   const storage = fake();
   for (const item of list) assert(appendHistory(item, storage));
@@ -157,13 +160,13 @@ test('history round trips match records', () => {
 
 test('history rejects broken match records', () => {
   const bad = [
-    match({ score: 181 }), match({ score: 0 }), match({ darts: 2, score: 61 }), match({ route: ['S20'] }),
+    match({ score: 361 }), match({ score: 0 }), match({ darts: 2, score: 61 }), match({ route: ['S20'] }),
     match({ percent: null }), match({ percent: 101 }), match({ percent: 50.5 }),
     match({ pass: true }), match({ hint: true }),
     match({ opponent: 1 }), match({ opponent: 261 }), match({ opponent: 40.5 }), match({ opponent: undefined }),
     match({ throws: undefined }), match({ throws: [] }), match({ throws: [null] }),
     match({ throws: [at('X1', 'S1')] }), match({ throws: [at('MISS')] }), match({ throws: [at('S1', 'X1')] }),
-    match({ throws: [at('S1'), at('S1')] }),                              // ターンの途中
+    match({ throws: [at('S1'), at('S1')] }),                              // ラウンドの途中
     match({ throws: [at('S1'), at('S1'), at('S1'), at('S1')] }),
     match({ score: 40, throws: [at('D20'), at('S1')] }),                  // 上がった後の投
     match({ score: 32, throws: [at('T20'), at('S1'), at('S1')] }),        // バーストした後の投

@@ -1,5 +1,5 @@
-import { test, equal } from './harness.js';
-import { scoreOf, canFinishWith, applyDart, listTargets, validateRoute } from '../js/engine/index.js';
+import { test, assert, equal } from './harness.js';
+import { scoreOf, canFinishWith, applyDart, isSetupScore, listTargets, validateRoute } from '../js/engine/index.js';
 
 const OUTS = ['open', 'master', 'double'];
 const BULLS = ['fat', 'separate'];
@@ -45,6 +45,16 @@ test('applyDart busts for all rules', () => {
   }
   equal(applyDart(50, 'SB', { out: 'double', bull: 'fat' }), { status: 'bust', remaining: 50 });
   equal(applyDart(25, 'SB', { out: 'master', bull: 'separate' }), { status: 'finish', remaining: 0 });
+});
+
+test('scores above 180 need every dart but no finish', () => {
+  const double = { out: 'double', bull: 'separate' };
+  equal([180, 181, 360, 361].map((score) => isSetupScore(score)), [false, true, true, false]);
+  equal(validateRoute(301, ['T20', 'S1', 'S1'], double), { ok: true, reason: null, remainings: [241, 240, 239] });
+  equal(validateRoute(301, ['T20', 'S1'], double).reason, 'incomplete');
+  // 181 で 180 点を取ると残り 1。オープン以外はバースト
+  equal(validateRoute(181, ['T20', 'T20', 'T20'], double).reason, 'bust');
+  assert(validateRoute(181, ['T20', 'T20', 'T20'], { out: 'open', bull: 'fat' }).ok);
 });
 
 test('validateRoute reasons', () => {

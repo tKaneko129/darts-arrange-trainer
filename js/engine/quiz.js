@@ -1,4 +1,5 @@
 /** 出題の生成。 */
+import { isSetupScore } from './rules.js';
 
 /** 出題範囲の一覧。 */
 export const RANGES = Object.freeze([
@@ -6,7 +7,8 @@ export const RANGES = Object.freeze([
   { id: '41-80', label: '41–80', min: 41, max: 80 },
   { id: '81-120', label: '81–120', min: 81, max: 120 },
   { id: '121-180', label: '121–180', min: 121, max: 180 },
-  { id: 'all', label: 'すべて', min: 2, max: 180 },
+  { id: '181-360', label: '181–360', min: 181, max: 360 },
+  { id: 'all', label: 'すべて', min: 2, max: 360 },
 ].map(Object.freeze));
 
 /**
@@ -24,7 +26,7 @@ export function createQuiz({ evaluator, range, count, darts = 3, rng = Math.rand
   if (!bounds) throw new Error(`unknown range: ${range}`);
   const pool = [];
   for (let score = bounds.min; score <= bounds.max; score++) {
-    if (evaluator.canFinish(score, darts)) pool.push(score);
+    if (isSetupScore(score, darts) || evaluator.canFinish(score, darts)) pool.push(score);
   }
   const total = count ?? pool.length;
   const questions = [];

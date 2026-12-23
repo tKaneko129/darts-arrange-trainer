@@ -160,14 +160,16 @@ legend { padding: 0; font-size: .875rem; color: var(--muted); margin-bottom: 2px
 .aim-ring-edge { fill: none; stroke: var(--ink); stroke-width: 5; pointer-events: none; }
 
 /* evaluation and history */
-/* 次の問題へすぐ進めるよう、操作は上端に残す */
+/* 操作は最後に置き、親指で押せるよう画面の下端に残す。主ボタンは右側 */
+#screen-evaluation { padding-bottom: 0; }
 .eval-actions {
-  position: sticky; top: 0; z-index: 1; display: flex; gap: 8px;
-  margin: -16px -16px 12px; padding: max(8px, env(safe-area-inset-top)) 16px 8px;
-  background: var(--ground); border-bottom: 1px solid var(--line);
+  position: sticky; bottom: 0; z-index: 1; display: flex; flex-direction: row-reverse; gap: 8px;
+  margin: 24px -16px 0; padding: 8px 16px max(12px, env(safe-area-inset-bottom));
+  background: var(--ground); border-top: 1px solid var(--line);
 }
-.eval-actions .btn-primary { flex: 1 1 auto; }
-#screen-evaluation :is(h1, h2, h3) { scroll-margin-top: calc(72px + env(safe-area-inset-top)); }
+.eval-actions .btn { min-height: 56px; }
+.eval-actions .btn-primary { flex: 1 1 auto; font-size: 1.125rem; }
+#screen-evaluation :is(summary, a, button) { scroll-margin-bottom: calc(88px + env(safe-area-inset-bottom)); }
 .fail-reason { margin-top: 8px; font-weight: 700; }
 .throw-mark { color: var(--brass); }
 .kicker { color: var(--muted); font-size: .875rem; }
@@ -182,7 +184,8 @@ legend { padding: 0; font-size: .875rem; color: var(--muted); margin-bottom: 2px
 .radar-ring { fill: none; stroke: var(--line); stroke-width: 1; }
 .radar-ring.is-outer { fill: var(--ground-deep); fill-opacity: .55; stroke: var(--muted); stroke-width: 1.5; }
 .radar-spoke { stroke: var(--line); stroke-width: 1; }
-.radar-area { fill: var(--brass); fill-opacity: .32; stroke: var(--brass); stroke-width: 2.5; stroke-linejoin: round; }
+.radar-area { fill: var(--brass); fill-opacity: .32; }
+.radar-edge { fill: none; stroke: var(--brass); stroke-width: 2.5; stroke-linecap: round; }
 .radar-dot { fill: var(--brass); stroke: var(--ink); stroke-width: 1.5; }
 .radar-label { fill: var(--muted); font-size: 13px; }
 .radar-score { fill: var(--chalk); font-size: 18px; font-weight: 800; }
@@ -221,9 +224,18 @@ legend { padding: 0; font-size: .875rem; color: var(--muted); margin-bottom: 2px
 .stats div { display: flex; flex-direction: column-reverse; justify-content: flex-end; border-bottom: 2px solid var(--line); padding-bottom: 4px; }
 .stats dt { color: var(--muted); font-size: .75rem; }
 .stats dd { margin: 0; font-size: 1.75rem; font-weight: 800; line-height: 1.3; }
-.is-match .eval-actions { border-bottom: 2px solid var(--red); }
+.is-match .eval-actions { border-top: 2px solid var(--red); }
 .situation { margin: 4px 0 0; font-size: .8125rem; font-weight: 700; color: var(--brass); }
-.best-targets { margin: 4px 0 0; font-size: .8125rem; color: var(--muted); }
+.throw-move { margin: 2px 0 0; font-size: .875rem; color: var(--muted); }
+.throw-text { margin: 4px 0 0; }
+.summary { margin-top: 8px; }
+.scene { padding: 8px 0; border-bottom: 1px dashed var(--line); }
+.scene-head { font-size: .875rem; color: var(--muted); }
+.scene ol { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 4px 0 0; padding: 0; list-style: none; }
+.scene li { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 6px; }
+.scene b { font-size: 1.125rem; }
+.scene li span { font-size: .8125rem; color: var(--muted); }
+.scene .is-mine b { color: var(--brass); }
 .mode-tag { display: inline-block; margin-right: 6px; padding: 0 5px; border-radius: 3px; background: var(--green); color: #fff; font-weight: 700; }
 .is-match .mode-tag, .mode-tag.is-match { background: var(--red); }
 .mode-title { border-bottom: 0; border-left: 4px solid var(--green); padding: 0 0 0 8px; }
