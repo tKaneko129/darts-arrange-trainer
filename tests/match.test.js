@@ -73,7 +73,7 @@ function reference({ rules, table }) {
   return {
     next,
     choice(start, opponent, k, r, t) {
-      const w = 1 - next(opponent);
+      const w = 0.85 * (1 - next(opponent));
       const { q, v } = build((x) => w * next(x), w * next(start));
       return (q(k, r, t) / v(k, r)) ** 4;
     },
@@ -112,7 +112,7 @@ test('best choices score 100 whatever the darts do', () => {
       let remaining = score;
       let status = 'continue';
       while (status === 'continue' && throws.length < 3) {
-        const [best] = s.ev.choices(3 - throws.length, remaining, { start: score, opponentChance: s.ev.finishChance(opponent) });
+        const [best] = s.ev.choices(3 - throws.length, remaining, { start: score, opponentChance: 1 - 0.85 * (1 - s.ev.finishChance(opponent)) });
         const hit = throwDart(s.table, best.seg, rng);
         throws.push({ aim: best.seg, hit });
         ({ status, remaining } = applyDart(remaining, hit, s.rules));
@@ -135,6 +135,45 @@ test('the opponent changes the best target', () => {
   const best = (opponentChance) => ev.choices(1, 50, { start: 90, opponentChance })[0].seg;
   assert(best(0) !== 'DB');
   equal(best(0.5), 'DB');
+});
+
+test('a makeable finish beats waiting even when the opponent cannot finish', () => {
+  // 57 で T19 に入れば上がり。S7 で 50 を残す方を上にしない
+  for (const flight of ['BB', 'AA', 'SA']) {
+    const { ev, rules } = setup('master', 'fat', flight);
+    for (const [score, hits, finish] of [[157, ['DB', 'DB'], 'T19'], [151, ['DB', 'DB'], 'T17']]) {
+      const e = judgeTurn(ev, rules, { score, opponent: 214, throws: T(...hits.map((s) => [s]), [finish]) });
+      equal([e.steps[2].best[0].seg, e.steps[2].choice], [finish, 1], `${flight} ${score}`);
+      equal(buildMatchComments(e).throws[2], '良い判断でした。');
+    }
+  }
+});
+
+test('leaving is explained with this turn and the next together', () => {
+  const { ev, rules } = setup('double', 'separate', 'SA');
+  const e = judgeTurn(ev, rules, { score: 90, opponent: 250, throws: T(['S20'], ['S20'], ['T20', 'S10']) });
+  const [step, text] = [e.steps[2], buildMatchComments(e).throws[2]];
+  equal(step.situation.side, 'leave');
+  assert(text.includes('このラウンドか次のラウンドで上がれる見込み') || text.includes('良い数字') || text.includes('上がりやすい数字'), text);
+});
+
+test('busting on purpose is explained and listed once', () => {
+  const { ev, rules } = setup('master', 'fat', 'AA');
+  const last = (aim) => {
+    const e = judgeTurn(ev, rules, { score: 12, opponent: 201, throws: T(['D6', 'MISS'], ['D6', 'S7'], [aim]) });
+    return { step: e.steps[2], text: buildMatchComments(e).throws[2] };
+  };
+  const bust = last('T8');
+  equal(bust.step.best.map((b) => b.bust), [true, false, false]);
+  equal([bust.step.bustAim, bust.step.status], [true, 'bust']);
+  assert(bust.text.startsWith('良い判断でした。わざとバーストして残り12に戻すのが最善'), bust.text);
+  const poor = last('S2');
+  equal(poor.step.bustAim, false);
+  assert(poor.text.startsWith('S2より、わざとバーストして残り12に戻す方が良い判断でした。'), poor.text);
+  // 上がりを狙える残り 3 では、バースト狙いは最善にならない
+  const e = judgeTurn(ev, rules, { score: 6, opponent: 201, throws: T(['D3', 'MISS'], ['D3', 'S3'], ['T1', 'S1']) });
+  equal([e.steps[2].best[0].seg, e.steps[2].choice], ['T1', 1]);
+  equal(e.steps[2].best.filter((b) => b.bust).length, 1);
 });
 
 test('situation tells whether to attack or to leave', () => {
@@ -227,7 +266,7 @@ test('a score that cannot finish is judged by the numbers left for later rounds'
         const throws = [];
         let remaining = score;
         for (let k = 3; k > 0; k--) {
-          const list = s.ev.choices(k, remaining, { start: score, opponentChance: s.ev.finishChance(opponent) });
+          const list = s.ev.choices(k, remaining, { start: score, opponentChance: 1 - 0.85 * (1 - s.ev.finishChance(opponent)) });
           assert(list.every((c) => c.finish === 0 && c.finishProb === 0 && c.value >= 0));
           const aim = pick(list);
           throws.push({ aim, hit: 'S20' });

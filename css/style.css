@@ -233,12 +233,14 @@ ol + .caption { margin-top: 8px; }
 .throw-text { margin: 4px 0 0; }
 .summary { margin-top: 8px; }
 .scene { padding: 8px 0; border-bottom: 1px dashed var(--line); }
-.scene-head { font-size: .875rem; color: var(--muted); }
+.scene-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 12px; font-size: .875rem; color: var(--muted); }
+.scene-head b { color: var(--brass); }
 .scene ol { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 4px 0 0; padding: 0; list-style: none; }
 .scene li { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 6px; }
 .scene b { font-size: 1.125rem; }
 .scene li span { font-size: .8125rem; color: var(--muted); }
 .scene .is-mine b { color: var(--brass); }
+.scene .scene-bust { flex-basis: 100%; }
 .mode-tag { display: inline-block; margin-right: 6px; padding: 0 5px; border-radius: 3px; background: var(--green); color: #fff; font-weight: 700; }
 .is-match .mode-tag, .mode-tag.is-match { background: var(--red); }
 .mode-title { border-bottom: 0; border-left: 4px solid var(--green); padding: 0 0 0 8px; }

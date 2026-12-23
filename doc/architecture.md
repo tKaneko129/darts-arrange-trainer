@@ -108,8 +108,9 @@ buildMatchComments(evaluation)                // { summary: string, throws: stri
             aim, hit, before, after, status, onTarget, hitProb, choice,
             finishProb,             // その的を狙い、以後最善で、このラウンドに上がれる確率
             nextChance,             // このラウンドで上がれず次のラウンドで上がる見込み。最後の 1 投か、もう上がれないときだけ。他は null
+            bustAim,                // わざとバーストして開始時の点数に戻す狙いか
             situation,              // 求められる判断 { side:'setup'|'attack'|'leave', attack, leave }。大差ない投は null
-            best: [{ seg, choice, finishProb, nextChance }] }],   // 良い的の上位 3 つ
+            best: [{ seg, choice, finishProb, nextChance, bust }] }],   // 良い的の上位 3 つ。bust はわざとバーストする狙い(1 つにまとめる)
   bullAsOne
 }
 ```
