@@ -81,6 +81,7 @@ pct(p) leavePoints(v)    // 確率と残り数字の表示形式。UI と解説�
 // quiz.js
 RANGES                 // [{ id, label, min, max }]
 createQuiz({ evaluator, range, count, darts = 3, rng = Math.random, avoid })
+  // 上がれる点数と 181 以上が混ざる範囲では、181 以上を約 2 割に抑える
   // count 省略時は範囲の点数を一巡分。avoid は 1 問目に置かない点数(前の一巡の最後)
   // [{ score, darts }]  範囲の点数が足りる限り重複なし。足りなければ一巡後に繰り返す
 ```

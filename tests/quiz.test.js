@@ -20,7 +20,23 @@ test('quiz stays in range, finishable, without repeats', () => {
 test('scores above 180 are asked although they cannot finish', () => {
   const far = createQuiz({ evaluator: evaluator(), range: '181-360' });
   equal(far.map((q) => q.score).sort((a, b) => a - b), Array.from({ length: 180 }, (_, i) => 181 + i));
-  assert(createQuiz({ evaluator: evaluator(), range: 'all' }).some((q) => q.score > 180));
+});
+
+test('about a fifth of the questions are above 180 when every score is mixed', () => {
+  const seen = new Set();
+  let early = 0;
+  for (let seed = 1; seed <= 200; seed++) {
+    const scores = createQuiz({ evaluator: evaluator(), range: 'all', rng: seeded(seed) }).map((q) => q.score);
+    const far = scores.filter((score) => score > 180);
+    assert(Math.abs(far.length / scores.length - 0.2) < 0.01, `${far.length}/${scores.length}`);
+    equal(new Set(scores).size, scores.length);
+    // 上がれる点数は一巡で全部出る
+    equal(scores.length - far.length, Array.from({ length: 180 }, (_, i) => i + 1).filter((s) => evaluator().canFinish(s)).length);
+    far.forEach((score) => seen.add(score));
+    early += scores.slice(0, 10).filter((score) => score > 180).length;
+  }
+  equal(seen.size, 180); // 選び直すので、どの点数も出る
+  assert(Math.abs(early / 2000 - 0.2) < 0.03, String(early)); // 最初の方に偏らない
 });
 
 test('quiz repeats only after the pool is used up', () => {
