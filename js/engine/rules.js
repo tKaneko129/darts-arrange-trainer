@@ -58,11 +58,8 @@ export function applyDart(remaining, seg, rules) {
   return { status: 'continue', remaining: next };
 }
 
-/** このラウンドでは上がれず、次に残す数字を作る点数か。上限は 2 ラウンド分 */
-export const isSetupScore = (score, darts = 3) => score > 60 * darts && score <= 120 * darts;
-
 /**
- * ルートが上がりになるか検証する。上がれない点数(isSetupScore)では、本数を使い切っていればよい。
+ * ルートが上がりになるか検証する。
  * @param {number} score
  * @param {string[]} route
  * @param {object} rules
@@ -86,6 +83,5 @@ export function validateRoute(score, route, rules, darts = 3) {
       return i === route.length - 1 ? { ok: true, reason: null, remainings } : fail('too_many');
     }
   }
-  if (isSetupScore(score, darts) && route.length === darts) return { ok: true, reason: null, remainings };
   return fail('incomplete');
 }

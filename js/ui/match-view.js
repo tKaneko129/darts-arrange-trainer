@@ -1,5 +1,5 @@
 // 実践モードの評価画面の組み立て。
-import { FLIGHTS, buildMatchComments, isSetupScore, pct } from '../engine/index.js';
+import { FLIGHTS, buildMatchComments, pct } from '../engine/index.js';
 import { axisSection } from './radar-view.js';
 import { actionBar, metric, verdict } from './screens.js';
 import { el, resultText, shortName } from './state.js';
@@ -80,7 +80,7 @@ export function renderMatchEvaluation(section, { evaluation, currentPercent = ev
     el('dl', { class: 'metrics' },
       metric('相手の残り点数', String(opponent.score)),
       metric('相手が次に上がる確率', opponent.chance > 0 ? pct(opponent.chance) : opponent.label),
-      metric('このラウンドで上がる見込み(投げる前)', isSetupScore(score) ? '上がれない' : pct(finishChance)),
+      metric('このラウンドで上がる見込み(投げる前)', pct(finishChance)),
       leaveChance === null ? null : metric('残った点数で次に上がる確率', leaveChance > 0 ? pct(leaveChance) : '上がれない')),
     el('h2', {}, '場面ごとの良い狙い'),
     el('ol', { class: 'plain' }, ...steps.map((step, i) => sceneItem(step, i, rules))),

@@ -3,7 +3,6 @@ import { run } from './harness.js';
 import './timing.test.js';
 import './board.test.js';
 import './rules.test.js';
-import './setup.test.js';
 import './accuracy.test.js';
 import './evaluate.test.js';
 import './quiz.test.js';

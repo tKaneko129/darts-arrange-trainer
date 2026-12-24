@@ -11,32 +11,16 @@ test('quiz stays in range, finishable, without repeats', () => {
     equal(quiz.length, 20);
     for (const q of quiz) {
       assert(q.score >= range.min && q.score <= range.max && q.darts === 3);
-      assert(q.score > 180 || evaluator().canFinish(q.score));
+      assert(evaluator().canFinish(q.score));
     }
     equal(new Set(quiz.map((q) => q.score)).size, 20);
   }
 });
 
-test('scores above 180 are asked although they cannot finish', () => {
-  const far = createQuiz({ evaluator: evaluator(), range: '181-360' });
-  equal(far.map((q) => q.score).sort((a, b) => a - b), Array.from({ length: 180 }, (_, i) => 181 + i));
-});
-
-test('about a fifth of the questions are above 180 when every score is mixed', () => {
-  const seen = new Set();
-  let early = 0;
-  for (let seed = 1; seed <= 200; seed++) {
-    const scores = createQuiz({ evaluator: evaluator(), range: 'all', rng: seeded(seed) }).map((q) => q.score);
-    const far = scores.filter((score) => score > 180);
-    assert(Math.abs(far.length / scores.length - 0.2) < 0.01, `${far.length}/${scores.length}`);
-    equal(new Set(scores).size, scores.length);
-    // 上がれる点数は一巡で全部出る
-    equal(scores.length - far.length, Array.from({ length: 180 }, (_, i) => i + 1).filter((s) => evaluator().canFinish(s)).length);
-    far.forEach((score) => seen.add(score));
-    early += scores.slice(0, 10).filter((score) => score > 180).length;
-  }
-  equal(seen.size, 180); // 選び直すので、どの点数も出る
-  assert(Math.abs(early / 2000 - 0.2) < 0.03, String(early)); // 最初の方に偏らない
+test('every range asks only scores that can finish', () => {
+  equal(RANGES.map((r) => r.id), ['2-40', '41-80', '81-120', '121-180', 'all']);
+  const scores = createQuiz({ evaluator: evaluator(), range: 'all', rng: seeded(1) }).map((q) => q.score);
+  equal(scores.sort((a, b) => a - b), Array.from({ length: 400 }, (_, i) => i + 2).filter((s) => evaluator().canFinish(s)));
 });
 
 test('quiz repeats only after the pool is used up', () => {
