@@ -10,7 +10,7 @@
 ```
 index.html
 css/style.css
-js/engine/  board.js rules.js accuracy.js evaluate.js setup.js comments.js quiz.js match.js index.js
+js/engine/  board.js rules.js accuracy.js evaluate.js comments.js quiz.js match.js index.js
 js/ui/      main.js state.js history.js attempt.js board-view.js keypad-view.js screens.js match-view.js radar-view.js
 tests/      run.js  *.test.js
 doc/
@@ -37,11 +37,9 @@ segmentAt(x, y)        // 座標 → セグメント
 scoreOf(seg, rules)                 // 点数
 canFinishWith(seg, rules)           // その的で上がれるルールか
 applyDart(remaining, seg, rules)    // { status:'finish'|'continue'|'bust', remaining }  bust の remaining は投げる前の値
-isSetupScore(score, darts = 3)      // このラウンドでは上がれず、次に残す数字を作る点数(181〜360)か
 listTargets(rules)                  // 狙える全セグメント(62 個)
 validateRoute(score, route, rules, darts = 3)
   // { ok, reason: null|'bust'|'incomplete'|'too_many', remainings:number[] }
-  // isSetupScore の点数では、本数を使い切っていれば上がりでなくても ok
 
 // accuracy.js
 FLIGHTS                // { C, CC, B, BB, A, AA, SA } 弱い順。各値は
@@ -54,7 +52,7 @@ buildHitTable(rules, { sigma, ringSigma = sigma })     // { rows: { [target]: { 
 // evaluate.js
 createEvaluator(rules, hitTable)    // 内部でメモ化したオブジェクトを返す
   .canFinish(score, darts = 3)      // 理論上上がれるか
-  .bestRoutes(score, { darts = 3, limit = 3 })  // [{ route, percent, finishProb, planned }] 良い順
+  .bestRoutes(score, { darts = 3, limit = 3 })  // [{ route, percent, finishProb }] 良い順
   .evaluate(score, route, { darts = 3 })        // Evaluation
   .finishChance(score, darts = 3)   // 最善を選び続けて、そのラウンドに上がれる確率。180 超は 0
   .hitProb(aim, accept)             // 着弾が accept(seg) を満たす確率
@@ -64,7 +62,6 @@ createEvaluator(rules, hitTable)    // 内部でメモ化したオブジェク�
     //    finish, leave,            以後 value の最善に従うときの、このラウンドで上がる確率と、上がれなければ次に上がる確率
     //    next,                     このラウンドで上がれず、次のラウンドで上がる確率
     //    hit, hitValue, missValue  的に入る確率と、入った後・外れた後の価値 }]
-    // start が 180 超のとき leave は、残る数字のその先まで見た価値(evaluation.md の 8 章)
     // leave は finish、missValue は hit がほぼ 1 のとき null
 grade(percent)         // { rank:'S'|'A'|'B'|'C'|'D', label }
 routeAxes(evaluation, best)  // 練習の 5 軸 [{ id, label, score }] 0〜1。best は 1 番のルートの Evaluation
@@ -82,7 +79,6 @@ pct(p) leavePoints(v)    // 確率と残り数字の表示形式。UI と解説�
 // quiz.js
 RANGES                 // [{ id, label, min, max }]
 createQuiz({ evaluator, range, count, darts = 3, rng = Math.random, avoid })
-  // 上がれる点数と 181 以上が混ざる範囲では、181 以上を約 2 割に抑える
   // count 省略時は範囲の点数を一巡分。avoid は 1 問目に置かない点数(前の一巡の最後)
   // [{ score, darts }]  範囲の点数が足りる限り重複なし。足りなければ一巡後に繰り返す
 ```
@@ -134,20 +130,8 @@ buildMatchComments(evaluation)                // { summary: string, throws: stri
     // 中心狙いの S1〜S20 は 1 件にまとめる:
     // { group:'singles', prob(1 つあたり), totalProb, minRemaining, maxRemaining, finishable(個数),
     //   leaveCounts: { good, normal, bad } | null }
-  best: { route, percent, finishProb, planned },   // planned は上がれない点数のときだけ数値
+  best: { route, percent, finishProb },
   bullAsOne                // true なら SB/DB を「BULL」と表記する
-}
-```
-
-上がれない点数(`isSetupScore`)の Evaluation は `setup: true` を持ち、`finishProb` `followRate` `leaveScore` `aimScore` の代わりに次を持つ。`steps` に `choice` から `branches` までの項目はない。
-
-```js
-{
-  planned,                 // 狙いどおりに残る点数
-  planValue, planChance,   // その点数から先の上がりやすさと、次のラウンドで上がる確率
-  nextProb,                // 外れも含めて、次のラウンドで上がる確率
-  averageGain,             // 外れも含めて、平均で減る点数
-  missValue                // 1 投でも外れたときに残る数字の価値の平均。ほぼ必ず入るなら null
 }
 ```
 

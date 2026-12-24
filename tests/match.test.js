@@ -258,34 +258,6 @@ test('a turn that can no longer finish is judged by what it leaves', () => {
   assert(buildMatchComments(poor).summary.includes('良い判断は'));
 });
 
-test('a score that cannot finish is judged by the numbers left for later rounds', () => {
-  for (const [out, bull, flight] of [['open', 'fat', 'BB'], ['double', 'separate', 'SA']]) {
-    const s = setup(out, bull, flight);
-    for (const score of [181, 230, 301, 360]) {
-      const play = (pick, opponent) => {
-        const throws = [];
-        let remaining = score;
-        for (let k = 3; k > 0; k--) {
-          const list = s.ev.choices(k, remaining, { start: score, opponentChance: 1 - 0.85 * (1 - s.ev.finishChance(opponent)) });
-          assert(list.every((c) => c.finish === 0 && c.finishProb === 0 && c.value >= 0));
-          const aim = pick(list);
-          throws.push({ aim, hit: 'S20' });
-          remaining -= 20;
-        }
-        return judgeTurn(s.ev, s.rules, { score, opponent, throws });
-      };
-      const best = play((list) => list[0].seg, 40);
-      equal(best.percent, 100, `${out} ${score}`);
-      equal(best.steps.map((x) => x.situation.side), ['setup', 'setup', 'setup']);
-      equal([best.finishChance, best.finished, best.remaining], [0, false, score - 60]);
-      // 上がれないので、相手の残りで点は変わらない
-      const poor = play(() => 'S1', 40);
-      assert(poor.percent < 30, `${out} ${score} ${poor.percent}`);
-      equal(play(() => 'S1', 250).percent, poor.percent);
-    }
-  }
-});
-
 test('both bulls count as one aim with a fat bull', () => {
   const { ev, rules } = setup('open', 'fat', 'BB');
   const turn = (aim, hit) => judgeTurn(ev, rules, { score: 50, opponent: 200, throws: T([aim, hit]) });

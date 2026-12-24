@@ -150,8 +150,7 @@ test('history round trips match records', () => {
     match({ t: 3, score: 32, throws: [at('S1'), at('D16', 'T16')] }), // 2 投でバースト
     match({ t: 4, score: 180, opponent: 260 }),
     match({ t: 5, opponent: 2 }),
-    match({ t: 6, score: 360, throws: [at('T20'), at('T20', 'S20'), at('T20', 'MISS')] }),
-    record({ t: 7, score: 301, route: ['T20', 'T20', 'S1'] }),       // 上がれない点数の練習
+    match({ t: 6, score: 170, throws: [at('T20'), at('T20', 'S20'), at('T20', 'MISS')] }),
   ];
   const storage = fake();
   for (const item of list) assert(appendHistory(item, storage));
@@ -160,7 +159,7 @@ test('history round trips match records', () => {
 
 test('history rejects broken match records', () => {
   const bad = [
-    match({ score: 361 }), match({ score: 0 }), match({ darts: 2, score: 61 }), match({ route: ['S20'] }),
+    match({ score: 181 }), match({ score: 0 }), match({ darts: 2, score: 61 }), match({ route: ['S20'] }),
     match({ percent: null }), match({ percent: 101 }), match({ percent: 50.5 }),
     match({ pass: true }), match({ hint: true }),
     match({ opponent: 1 }), match({ opponent: 261 }), match({ opponent: 40.5 }), match({ opponent: undefined }),

@@ -36,7 +36,7 @@ function normalize(item) {
   // mode のない記録は練習
   const { t, score, darts, out, bull, flight, route, percent, pass, hint, mode = 'practice' } = item;
   // 8.64e15 は Date で扱える上限
-  if (!isInteger(t, 0, 8.64e15) || !isInteger(darts, 1, 3) || !isInteger(score, 1, 120 * darts)) return null;
+  if (!isInteger(t, 0, 8.64e15) || !isInteger(darts, 1, 3) || !isInteger(score, 1, 60 * darts)) return null;
   if (!OUTS.includes(out) || !BULLS.includes(bull) || !Object.keys(FLIGHTS).includes(flight)) return null;
   if (typeof pass !== 'boolean' || typeof hint !== 'boolean') return null;
   if (!Array.isArray(route) || !route.every((seg) => typeof seg === 'string')) return null;

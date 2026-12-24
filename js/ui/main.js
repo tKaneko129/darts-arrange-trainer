@@ -1,7 +1,7 @@
 // 画面の流れと出題中の操作。
 import {
   RANGES, FLIGHTS, aimRates, applyDart, buildHitTable, createEvaluator, createOpponent, createQuiz,
-  describeOpponent, grade, isSetupScore, judgeTurn, pct, throwDart, validateRoute,
+  describeOpponent, grade, judgeTurn, pct, throwDart, validateRoute,
 } from '../engine/index.js';
 import { bustText } from './attempt.js';
 import { createBoard } from './board-view.js';
@@ -70,11 +70,7 @@ async function withEvaluator(rules, flight, then) {
 function compareBest(evaluator, { score, darts, rules, best, route, storedPercent }) {
   if (!best.length) return null;
   // fat の SB と DB は同じ狙いとみなす
-  // 上がれない点数では投げる順も区別しない
-  const key = (r) => {
-    const aims = r.map((seg) => (rules.bull === 'fat' && seg === 'SB' ? 'DB' : seg));
-    return (isSetupScore(score, darts) ? aims.sort() : aims).join();
-  };
+  const key = (r) => r.map((seg) => (rules.bull === 'fat' && seg === 'SB' ? 'DB' : seg)).join();
   const rivalIsUser = route.length > 0 && key(route) !== key(best[0].route);
   const rival = rivalIsUser ? route : best[1]?.route;
   return {
@@ -229,9 +225,7 @@ function ask() {
       showOpponent();
       updateMatch(`残り${score}。相手は残り${turn.opponent}。的を選ぶと、その場で1投になります。`);
     } else {
-      update(isSetupScore(score, darts)
-        ? `残り${score}。次に良い数字を残せるように、${darts}投の狙いを入力してください。`
-        : `残り${score}。${darts}本以内の上がりルートを入力してください。`);
+      update(`残り${score}。${darts}本以内の上がりルートを入力してください。`);
     }
     showMode();
     showScreen('question');
@@ -253,9 +247,6 @@ function showMode() {
 
 const remaining = () => (turn.afters.length ? turn.afters[turn.afters.length - 1] : turn.score);
 
-// 評価できるところまで入力したか。上がれない点数では、本数を使い切ればよい
-const isComplete = () => turn.finished || (isSetupScore(turn.score, turn.darts) && turn.route.length === turn.darts);
-
 function update(message) {
   const { route, afters, darts, finished, busy, hideRest } = turn;
   $('slots').replaceChildren(...Array.from({ length: darts }, (_, i) => {
@@ -274,7 +265,7 @@ function update(message) {
   $('score-from').textContent = live ? `${turn.score}から` : '';
   board.show(route);
   $('undo').disabled = busy || !route.length;
-  $('submit').disabled = busy || (!hideRest && !isComplete());
+  $('submit').disabled = busy || (!hideRest && !turn.finished);
   $('submit').textContent = busy ? '計算中…' : '評価する';
   if (message !== undefined) $('q-message').textContent = message;
 }
@@ -297,7 +288,7 @@ function addDart(seg) {
     return false;
   }
   if (turn.route.length >= turn.darts) {
-    update(isComplete() ? `${turn.darts}本を入力済みです。「評価する」か「戻す」を押してください。` : `${turn.darts}本を使い切りました。「戻す」で直してください。`);
+    update(`${turn.darts}本を使い切りました。「戻す」で直してください。`);
     return false;
   }
   const result = applyDart(remaining(), seg, turn.rules);
@@ -312,7 +303,6 @@ function addDart(seg) {
   turn.finished = result.status === 'finish';
   const added = `${turn.route.length}投目 ${longName(seg, turn.rules)}。`;
   if (turn.finished) update(`${added}上がりです。`);
-  else if (isComplete()) update(`${added}残り${remaining()}を残します。`);
   else if (turn.route.length === turn.darts) update(`${added}${turn.darts}本で残り${remaining()}。上がれていないので「戻す」で直してください。`);
   else update(`${added}残り${remaining()}。`);
   return true;
@@ -430,13 +420,9 @@ function undo() {
 }
 
 async function finishTurn() {
-  if (turn.busy || (!turn.hideRest && !isComplete())) return;
+  if (turn.busy || (!turn.hideRest && !turn.finished)) return;
   if (!turn.route.length) {
     update('ダーツを入力してから「評価する」を押してください。');
-    return;
-  }
-  if (isSetupScore(turn.score, turn.darts) && turn.route.length < turn.darts) {
-    update(`このラウンドでは上がれない点数です。${turn.darts}投ぶん入力してください。`);
     return;
   }
   const current = turn;
